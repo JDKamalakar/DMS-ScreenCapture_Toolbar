@@ -10,6 +10,7 @@ import qs.Common
 import qs.Widgets
 import qs.Services
 import qs.Modules.Plugins
+import qs.DCommon.Widgets
 
 PluginComponent {
     id: root
@@ -1612,7 +1613,7 @@ PluginComponent {
 
                     RowLayout {
                         spacing: 8
-                        DankIcon { name: "settings"; size: 16; color: Theme.surfaceText }
+                        DIcon { name: "settings"; size: 16; color: Theme.surfaceText }
                         StyledText { text: "Options"; font.bold: true; font.pixelSize: 15; color: Theme.surfaceText; Layout.fillWidth: true }
                     }
 
@@ -1741,7 +1742,7 @@ PluginComponent {
                                     width: 28; height: 28; radius: 14
                                     color: Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.45)
                                     Layout.alignment: Qt.AlignVCenter
-                                    DankIcon { anchors.centerIn: parent; name: "mic"; size: 16; color: Theme.surfaceVariantText }
+                                    DIcon { anchors.centerIn: parent; name: "mic"; size: 16; color: Theme.surfaceVariantText }
                                 }
                                 StyledText { text: "Audio Source"; font.pixelSize: 13; font.weight: Font.Medium; color: Theme.surfaceText; Layout.fillWidth: true }
                             }
@@ -1785,7 +1786,7 @@ PluginComponent {
                                     width: 28; height: 28; radius: 14
                                     color: Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.45)
                                     Layout.alignment: Qt.AlignVCenter
-                                    DankIcon { 
+                                    DIcon { 
                                         anchors.centerIn: parent
                                         name: root.mediaMode === "audio" ? "audio_file" : (root.isVideoMode ? "movie" : "image")
                                         size: 16
@@ -1795,7 +1796,7 @@ PluginComponent {
                                 StyledText { text: root.mediaMode === "audio" ? "Audio Format" : (root.isVideoMode ? "Video Format" : "Image Format"); font.pixelSize: 13; font.weight: Font.Medium; color: Theme.surfaceText; Layout.fillWidth: true }
                             }
 
-                            DankDropdown {
+                            DDropdown {
                                 visible: root.mediaMode === "audio"
                                 Layout.fillWidth: true; height: 32
                                 compactMode: true
@@ -1856,7 +1857,7 @@ PluginComponent {
                                     width: 28; height: 28; radius: 14
                                     color: Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.45)
                                     Layout.alignment: Qt.AlignVCenter
-                                    DankIcon { anchors.centerIn: parent; name: "equalizer"; size: 16; color: Theme.surfaceVariantText }
+                                    DIcon { anchors.centerIn: parent; name: "equalizer"; size: 16; color: Theme.surfaceVariantText }
                                 }
                                 StyledText { text: "Audio Bitrate"; font.pixelSize: 13; font.weight: Font.Medium; color: Theme.surfaceText; Layout.fillWidth: true }
                             }
@@ -1901,12 +1902,12 @@ PluginComponent {
                                     width: 28; height: 28; radius: 14
                                     color: Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.45)
                                     Layout.alignment: Qt.AlignVCenter
-                                    DankIcon { anchors.centerIn: parent; name: "mic"; size: 16; color: Theme.surfaceVariantText }
+                                    DIcon { anchors.centerIn: parent; name: "mic"; size: 16; color: Theme.surfaceVariantText }
                                 }
                                 StyledText { text: "Mic Selector"; font.pixelSize: 13; font.weight: Font.Medium; color: Theme.surfaceText; Layout.fillWidth: true }
                             }
 
-                            DankDropdown {
+                            DDropdown {
                                 Layout.fillWidth: true; height: 32
                                 compactMode: true
                                 currentValue: {
@@ -1948,7 +1949,7 @@ PluginComponent {
                                 Row {
                                     anchors.centerIn: parent
                                     spacing: 6
-                                    DankIcon {
+                                    DIcon {
                                         id: testMicIcon
                                         name: root.isTestingMic ? (root.isProcessingMic ? "autorenew" : (root.isPlayingMic ? "volume_up" : (root.micTestCountdown > 0 ? "timer" : "stop"))) : "fiber_manual_record"
                                         size: 16
@@ -2040,11 +2041,11 @@ PluginComponent {
                                     width: 28; height: 28; radius: 14
                                     color: Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.45)
                                     Layout.alignment: Qt.AlignVCenter
-                                    DankIcon { anchors.centerIn: parent; name: "high_quality"; size: 16; color: Theme.surfaceVariantText }
+                                    DIcon { anchors.centerIn: parent; name: "high_quality"; size: 16; color: Theme.surfaceVariantText }
                                 }
                                 StyledText { text: "JPG Quality"; font.pixelSize: 13; font.weight: Font.Medium; color: Theme.surfaceText; Layout.fillWidth: true }
                             }
-                            DankTextField {
+                            DTextField {
                                 Layout.fillWidth: true; height: 32
                                 font.pixelSize: 12
                                 text: root.quality.toString()
@@ -2081,11 +2082,11 @@ PluginComponent {
                                     width: 28; height: 28; radius: 14
                                     color: Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.45)
                                     Layout.alignment: Qt.AlignVCenter
-                                    DankIcon { anchors.centerIn: parent; name: "swap_vert"; size: 16; color: Theme.surfaceVariantText }
+                                    DIcon { anchors.centerIn: parent; name: "swap_vert"; size: 16; color: Theme.surfaceVariantText }
                                 }
                                 StyledText { text: "Scroll Interval (ms)"; font.pixelSize: 13; font.weight: Font.Medium; color: Theme.surfaceText; Layout.fillWidth: true }
                             }
-                            DankTextField {
+                            DTextField {
                                 Layout.fillWidth: true; height: 32
                                 font.pixelSize: 12
                                 text: root.scrollInterval.toString()
@@ -2125,11 +2126,11 @@ PluginComponent {
                                     width: 28; height: 28; radius: 14
                                     color: Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.45)
                                     Layout.alignment: Qt.AlignVCenter
-                                    DankIcon { anchors.centerIn: parent; name: "folder"; size: 16; color: Theme.surfaceVariantText }
+                                    DIcon { anchors.centerIn: parent; name: "folder"; size: 16; color: Theme.surfaceVariantText }
                                 }
                                 StyledText { text: root.mediaMode === "audio" ? "Audio Directory" : (root.isVideoMode ? "Video Directory" : "Screenshot Directory"); font.pixelSize: 13; font.weight: Font.Medium; color: Theme.surfaceText; Layout.fillWidth: true }
                             }
-                            DankTextField {
+                            DTextField {
                                 Layout.fillWidth: true; height: 32
                                 font.pixelSize: 12
                                 text: root.mediaMode === "audio" ? root.audioCustomPath : (root.isVideoMode ? root.videoCustomPath : root.customPath)
@@ -2182,7 +2183,7 @@ PluginComponent {
                                     width: 28; height: 28; radius: 14
                                     color: Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.45)
                                     Layout.alignment: Qt.AlignVCenter
-                                    DankIcon { anchors.centerIn: parent; name: "speed"; size: 16; color: Theme.surfaceVariantText }
+                                    DIcon { anchors.centerIn: parent; name: "speed"; size: 16; color: Theme.surfaceVariantText }
                                 }
                                 StyledText { text: "Video FPS"; font.pixelSize: 13; font.weight: Font.Medium; color: Theme.surfaceText; Layout.fillWidth: true }
                             }
@@ -2227,7 +2228,7 @@ PluginComponent {
                                     width: 28; height: 28; radius: 14
                                     color: Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.45)
                                     Layout.alignment: Qt.AlignVCenter
-                                    DankIcon { anchors.centerIn: parent; name: "high_quality"; size: 16; color: Theme.surfaceVariantText }
+                                    DIcon { anchors.centerIn: parent; name: "high_quality"; size: 16; color: Theme.surfaceVariantText }
                                 }
                                 StyledText { text: "Video Quality (CRF/Preset)"; font.pixelSize: 13; font.weight: Font.Medium; color: Theme.surfaceText; Layout.fillWidth: true }
                             }
@@ -2273,12 +2274,12 @@ PluginComponent {
                                     width: 28; height: 28; radius: 14
                                     color: Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.45)
                                     Layout.alignment: Qt.AlignVCenter
-                                    DankIcon { anchors.centerIn: parent; name: "settings_applications"; size: 16; color: Theme.surfaceVariantText }
+                                    DIcon { anchors.centerIn: parent; name: "settings_applications"; size: 16; color: Theme.surfaceVariantText }
                                 }
                                 StyledText { text: "Video Codec"; font.pixelSize: 13; font.weight: Font.Medium; color: Theme.surfaceText; Layout.fillWidth: true }
                             }
 
-                            DankDropdown {
+                            DDropdown {
                                 Layout.fillWidth: true; height: 32
                                 compactMode: true
                                 currentValue: {
@@ -2324,12 +2325,12 @@ PluginComponent {
                                     width: 28; height: 28; radius: 14
                                     color: Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.45)
                                     Layout.alignment: Qt.AlignVCenter
-                                    DankIcon { anchors.centerIn: parent; name: "audio_file"; size: 16; color: Theme.surfaceVariantText }
+                                    DIcon { anchors.centerIn: parent; name: "audio_file"; size: 16; color: Theme.surfaceVariantText }
                                 }
                                 StyledText { text: "Audio Codec"; font.pixelSize: 13; font.weight: Font.Medium; color: Theme.surfaceText; Layout.fillWidth: true }
                             }
 
-                            DankDropdown {
+                            DDropdown {
                                 Layout.fillWidth: true; height: 32
                                 compactMode: true
                                 currentValue: {
@@ -2430,7 +2431,7 @@ PluginComponent {
                     
                     RowLayout {
                         spacing: 8
-                        DankIcon { name: "timer"; size: 16; color: Theme.surfaceText }
+                        DIcon { name: "timer"; size: 16; color: Theme.surfaceText }
                         StyledText { text: "Capture Delay"; font.bold: true; font.pixelSize: 15; color: Theme.surfaceText; Layout.fillWidth: true }
                     }
 
@@ -2538,7 +2539,7 @@ PluginComponent {
                     
                     RowLayout {
                         spacing: 8
-                        DankIcon { name: "desktop_windows"; size: 16; color: Theme.surfaceText }
+                        DIcon { name: "desktop_windows"; size: 16; color: Theme.surfaceText }
                         StyledText { text: "Select Monitor"; font.bold: true; font.pixelSize: 15; color: Theme.surfaceText; Layout.fillWidth: true }
                     }
 
@@ -2920,7 +2921,7 @@ PluginComponent {
             Behavior on color { ColorAnimation { duration: 150 } }
             Behavior on border.color { ColorAnimation { duration: 150 } }
 
-            DankRipple {
+            DRipple {
                 id: rippleObj
                 anchors.fill: parent
                 cornerRadius: btnBg.topLeftRadius
@@ -2928,7 +2929,7 @@ PluginComponent {
             }
         }
 
-        DankIcon {
+        DIcon {
             id: icon
             name: parent.iconName; size: 20; anchors.centerIn: parent;
             color: active 
@@ -3022,7 +3023,7 @@ PluginComponent {
             Behavior on color { ColorAnimation { duration: 150 } }
             Behavior on border.color { ColorAnimation { duration: 150 } }
 
-            DankRipple {
+            DRipple {
                 id: rippleObj
                 anchors.fill: parent
                 cornerRadius: pillBtnBg.topLeftRadius
@@ -3030,7 +3031,7 @@ PluginComponent {
             }
         }
 
-        DankIcon {
+        DIcon {
             name: iconName; size: iconSize;
             color: isActive
                 ? (Theme.primary || "#8D4D57")
@@ -3107,7 +3108,7 @@ PluginComponent {
                     Behavior on color { ColorAnimation { duration: 150 } }
                     Behavior on border.color { ColorAnimation { duration: 150 } }
 
-                    DankRipple {
+                    DRipple {
                         id: segRip
                         anchors.fill: parent
                         cornerRadius: (segBtn.isSelected || segBtn.isHovered) ? (segBtn.height / 2) : (index === 0 || index === segBarRoot.count - 1 ? segBtn.outerR : segBtn.innerR)
@@ -3191,8 +3192,8 @@ PluginComponent {
             }
         }
 
-        // DankRipple with matching corner radii
-        DankRipple {
+        // DRipple with matching corner radii
+        DRipple {
             id: toggleRip
             anchors.fill: parent
             cornerRadius: (toggleRoot.isFirst || toggleRoot.isLast) ? toggleRoot.outerR : toggleRoot.innerR
@@ -3217,7 +3218,7 @@ PluginComponent {
                 Layout.alignment: Qt.AlignVCenter
                 Behavior on color { ColorAnimation { duration: 150 } }
 
-                DankIcon { 
+                DIcon { 
                     name: toggleRoot.iconName
                     size: 18
                     color: toggleRoot.active ? Theme.primary : Theme.surfaceVariantText
@@ -3235,7 +3236,7 @@ PluginComponent {
             }
             
             // Toggle Switch
-            DankToggle { 
+            DToggle { 
                 visible: !toggleRoot.isOption
                 scale: 0.85
                 transformOrigin: Item.Right
@@ -3277,7 +3278,7 @@ PluginComponent {
         console.info("screenCaptureToolbar: daemon loaded — use 'dms ipc screenCaptureToolbar toggle' to open");
     }
 
-    DankTooltipV2 {
+    DTooltipV2 {
         id: legacyTooltip
         visible: false
     }
@@ -3449,7 +3450,7 @@ PluginComponent {
                     spacing: 10
                     Layout.fillWidth: true
 
-                    DankIcon {
+                    DIcon {
                         name: "chevron_left"; size: 16; color: Theme.surfaceText; opacity: 0.4
                         anchors.verticalCenter: parent.verticalCenter
                         rotation: 0 // Points Right to Expand
@@ -3476,7 +3477,7 @@ PluginComponent {
                         horizontalAlignment: Text.AlignLeft
                         anchors.verticalCenter: parent.verticalCenter
                     }
-                    DankIcon { 
+                    DIcon { 
                         name: "graphic_eq"; size: 18; color: Theme.withAlpha(Theme.primary || "#ffffff", 0.4)
                         anchors.verticalCenter: parent.verticalCenter
                         SequentialAnimation on scale {
@@ -3537,7 +3538,7 @@ PluginComponent {
                 scale: collapseMa.pressed ? 0.92 : (collapseMa.containsMouse ? 1.08 : 1.0)
                 Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack } }
 
-                DankIcon {
+                DIcon {
                     name: "chevron_left"; size: 18;
                     color: (collapseMa.containsMouse || collapseMa.pressed) ? (recPill.isDark ? (Theme.onSurface || "white") : (Theme.surface || "black")) : Theme.primary
                     anchors.centerIn: parent
@@ -3578,7 +3579,7 @@ PluginComponent {
                         width: 70
                         anchors.verticalCenter: parent.verticalCenter
                     }
-                    DankIcon { 
+                    DIcon { 
                         name: "graphic_eq"; size: 18; color: Theme.withAlpha(Theme.primary || "#ffffff", 0.5) 
                         SequentialAnimation on scale {
                             running: root.isRecording && !root.isPaused
@@ -3659,7 +3660,7 @@ PluginComponent {
                     Behavior on radius { NumberAnimation { duration: 600; easing.type: Easing.OutExpo } }
                 }
 
-                // DankRipple
+                // DRipple
                 Rectangle {
                     id: moveRippleObj
                     anchors.centerIn: parent
@@ -3677,7 +3678,7 @@ PluginComponent {
                     }
                 }
 
-                DankIcon {
+                DIcon {
                     name: "open_with"; size: 16;
                     color: root.recPillDragging
                         ? (recPill.isDark ? (Theme.surface || "black") : (Theme.onPrimary || "white"))

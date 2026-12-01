@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Shapes
 import qs.Common
 import qs.Widgets
+import qs.DCommon.Widgets
 
 Item {
     id: root
@@ -138,13 +139,13 @@ Item {
                 scale: segItemMa.pressed ? 0.98 : (isHovered ? 1.01 : 1.0)
                 Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack } }
 
-                DankRipple { id: segRip; anchors.fill: parent; cornerRadius: segItemBg.tlrAnim; rippleColor: Theme.primary }
+                DRipple { id: segRip; anchors.fill: parent; cornerRadius: segItemBg.tlrAnim; rippleColor: Theme.primary }
 
                 RowLayout {
                     anchors.centerIn: parent
                     spacing: Theme.spacingXS
 
-                    DankIcon {
+                    DIcon {
                         visible: segItem.optIcon !== ""
                         name: segItem.optIcon
                         size: 14
