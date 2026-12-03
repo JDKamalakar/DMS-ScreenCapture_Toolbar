@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import qs.Common
 import qs.Widgets
 import qs.Services
+import qs.DCommon.Widgets
 
 Column {
     id: root
@@ -46,7 +47,7 @@ Column {
                 wrapMode: Text.WrapAnywhere
             }
 
-            DankButton {
+            DButton {
                 Layout.preferredWidth: 28
                 Layout.preferredHeight: 28
                 Layout.alignment: Qt.AlignVCenter

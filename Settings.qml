@@ -9,6 +9,7 @@ import qs.Modules.Settings.Widgets
 import qs.Widgets
 import qs.Services
 import QtCore
+import qs.DCommon.Widgets
 
 PluginSettings {
     id: root
@@ -154,7 +155,7 @@ PluginSettings {
         spacing: Theme.spacingXS
         leftPadding: Theme.spacingM
 
-        DankIcon {
+        DIcon {
             name: iconName
             size: 16
             color: Theme.primary
@@ -259,7 +260,7 @@ PluginSettings {
             Row {
                 spacing: Theme.spacingXS
                 leftPadding: Theme.spacingM
-                DankIcon {
+                DIcon {
                     name: "tune"
                     size: 16
                     color: Theme.primary
@@ -302,7 +303,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "timer"
                                 size: 18
                                 color: Theme.primary
@@ -353,7 +354,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "mouse"
                                 size: 18
                                 color: showPointerToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -370,7 +371,7 @@ PluginSettings {
                             StyledText { text: "Include mouse pointer in screenshots and video recordings"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: showPointerToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "showPointer"
@@ -414,7 +415,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "notifications"
                                 size: 18
                                 color: showNotifyToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -431,7 +432,7 @@ PluginSettings {
                             StyledText { text: "Show system notification after capture or recording finishes"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: showNotifyToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "showNotify"
@@ -476,7 +477,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "content_copy"
                                 size: 18
                                 color: copyPathOnCaptureToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -493,7 +494,7 @@ PluginSettings {
                             StyledText { text: "Automatically copy the file path to clipboard after saving"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: copyPathOnCaptureToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "copyPathOnCapture"
@@ -526,7 +527,7 @@ PluginSettings {
             Row {
                 spacing: Theme.spacingXS
                 leftPadding: Theme.spacingM
-                DankIcon {
+                DIcon {
                     name: "screenshot_region"
                     size: 16
                     color: Theme.primary
@@ -570,7 +571,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "camera"
                                 size: 18
                                 color: Theme.primary
@@ -625,7 +626,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "monitor_weight"
                                 size: 18
                                 color: multiMonitorScreenshotToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -642,7 +643,7 @@ PluginSettings {
                             StyledText { text: "Use slurp and grim for interactive screenshots across displays"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: multiMonitorScreenshotToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "multiMonitorScreenshot"
@@ -686,7 +687,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "content_copy"
                                 size: 18
                                 color: copyToClipboardToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -703,7 +704,7 @@ PluginSettings {
                             StyledText { text: "Copy the resulting image to your clipboard"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: copyToClipboardToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "copyToClipboard"
@@ -747,7 +748,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "save"
                                 size: 18
                                 color: saveToDiskToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -764,7 +765,7 @@ PluginSettings {
                             StyledText { text: "Save screenshot to disk (disable to only save to clipboard)"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: saveToDiskToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "saveToDisk"
@@ -808,7 +809,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "draw"
                                 size: 18
                                 color: annotateToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -825,7 +826,7 @@ PluginSettings {
                             StyledText { text: "Draw, highlight and add markup to selected region before saving"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: annotateToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "annotate"
@@ -869,7 +870,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "output"
                                 size: 18
                                 color: stdoutToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -886,7 +887,7 @@ PluginSettings {
                             StyledText { text: "Master switch: Enable external editor integration"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: stdoutToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "stdout"
@@ -935,7 +936,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "input"
                                 size: 18
                                 color: Theme.primary
@@ -977,7 +978,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "keyboard"
                                 size: 18
                                 color: enableEditorShortcutToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -994,7 +995,7 @@ PluginSettings {
                             StyledText { text: "Allow using the secondary shortcut to trigger the editor"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: enableEditorShortcutToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "enableEditorShortcut"
@@ -1041,7 +1042,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "swap_horiz"
                                 size: 18
                                 color: swapCaptureKeysToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -1058,7 +1059,7 @@ PluginSettings {
                             StyledText { text: "Space: Edit, Ctrl+Space: Capture"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: swapCaptureKeysToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "swapCaptureKeys"
@@ -1127,7 +1128,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "image"
                                 size: 18
                                 color: Theme.primary
@@ -1209,7 +1210,7 @@ PluginSettings {
                                 color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                                 Layout.alignment: Qt.AlignVCenter
 
-                                DankIcon {
+                                DIcon {
                                     name: "terminal"
                                     size: 18
                                     color: Theme.primary
@@ -1252,7 +1253,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "folder"
                                 size: 18
                                 color: Theme.primary
@@ -1281,7 +1282,7 @@ PluginSettings {
             Row {
                 spacing: Theme.spacingXS
                 leftPadding: Theme.spacingM
-                DankIcon {
+                DIcon {
                     name: "videocam"
                     size: 16
                     color: Theme.primary
@@ -1325,7 +1326,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "videocam"
                                 size: 18
                                 color: Theme.primary
@@ -1376,7 +1377,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "speed"
                                 size: 18
                                 color: Theme.primary
@@ -1427,7 +1428,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "high_quality"
                                 size: 18
                                 color: Theme.primary
@@ -1479,7 +1480,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "desktop_windows"
                                 size: 18
                                 color: Theme.primary
@@ -1522,7 +1523,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "volume_up"
                                 size: 18
                                 color: recordAudioToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -1539,7 +1540,7 @@ PluginSettings {
                             StyledText { text: "Include system audio in the recording"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: recordAudioToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "recordAudio"
@@ -1583,7 +1584,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "mic"
                                 size: 18
                                 color: videoMicToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -1600,7 +1601,7 @@ PluginSettings {
                             StyledText { text: "Include the default microphone input in the recording"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: videoMicToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "recordMic"
@@ -1648,7 +1649,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "mic"
                                 size: 18
                                 color: Theme.primary
@@ -1692,7 +1693,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "terminal"
                                 size: 18
                                 color: Theme.primary
@@ -1733,7 +1734,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "folder"
                                 size: 18
                                 color: Theme.primary
@@ -1776,7 +1777,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "tune"
                                 size: 18
                                 color: advancedVideoToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -1793,7 +1794,7 @@ PluginSettings {
                             StyledText { text: "Enable advanced codec options for video recording"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: advancedVideoToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "showAdvancedSettings"
@@ -1843,7 +1844,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "settings_applications"
                                 size: 18
                                 color: Theme.primary
@@ -1903,7 +1904,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "audio_file"
                                 size: 18
                                 color: Theme.primary
@@ -1941,7 +1942,7 @@ PluginSettings {
             Row {
                 spacing: Theme.spacingXS
                 leftPadding: Theme.spacingM
-                DankIcon {
+                DIcon {
                     name: "graphic_eq"
                     size: 16
                     color: Theme.primary
@@ -1989,7 +1990,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "graphic_eq"
                                 size: 18
                                 color: enableAudioToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -2006,7 +2007,7 @@ PluginSettings {
                             StyledText { text: "Enable standalone audio recording feature in toolbar mode selection"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: enableAudioToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "enableAudioRecorder"
@@ -2056,7 +2057,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "mic"
                                 size: 18
                                 color: Theme.primary
@@ -2114,7 +2115,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "mic"
                                 size: 18
                                 color: Theme.primary
@@ -2163,7 +2164,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "audio_file"
                                 size: 18
                                 color: Theme.primary
@@ -2222,7 +2223,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "tune"
                                 size: 18
                                 color: Theme.primary
@@ -2279,7 +2280,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "terminal"
                                 size: 18
                                 color: Theme.primary
@@ -2325,7 +2326,7 @@ PluginSettings {
                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15)
                             Layout.alignment: Qt.AlignVCenter
 
-                            DankIcon {
+                            DIcon {
                                 name: "folder"
                                 size: 18
                                 color: Theme.primary
@@ -2354,7 +2355,7 @@ PluginSettings {
             Row {
                 spacing: Theme.spacingXS
                 leftPadding: Theme.spacingM
-                DankIcon {
+                DIcon {
                     name: "dock_to_bottom"
                     size: 16
                     color: Theme.primary
@@ -2397,7 +2398,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "smart_button"
                                 size: 18
                                 color: showRecPillToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -2414,7 +2415,7 @@ PluginSettings {
                             StyledText { text: "Show the floating recording status pill during active recordings"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: showRecPillToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "showRecPill"
@@ -2509,7 +2510,7 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             Behavior on color { ColorAnimation { duration: 150 } }
 
-                            DankIcon {
+                            DIcon {
                                 name: "stadia_controller"
                                 size: 18
                                 color: enableControllerToggle.checked ? Theme.primary : Theme.surfaceVariantText
@@ -2526,7 +2527,7 @@ PluginSettings {
                             StyledText { text: "Allow gamepads to trigger and navigate the toolbar via IPC"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         }
 
-                        DankToggle {
+                        DToggle {
                             id: enableControllerToggle
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "enableController"
@@ -2614,7 +2615,7 @@ PluginSettings {
                             scale: openToolbarMa.pressed ? 0.94 : (isHovered ? 1.02 : 1.0)
                             Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack } }
 
-                            DankRipple {
+                            DRipple {
                                 id: openToolbarRip
                                 anchors.fill: parent
                                 cornerRadius: parent.radius
@@ -2626,7 +2627,7 @@ PluginSettings {
                                 anchors.centerIn: parent
                                 spacing: 6
 
-                                DankIcon {
+                                DIcon {
                                     name: "open_in_new"
                                     size: 16
                                     color: Theme.primary
@@ -2766,7 +2767,7 @@ PluginSettings {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: Theme.spacingXS
 
-                        DankIcon {
+                        DIcon {
                             name: "extension"
                             size: 16
                             color: Theme.primary
@@ -2782,7 +2783,7 @@ PluginSettings {
                         }
                     }
 
-                    DankIcon {
+                    DIcon {
                         anchors.right: parent.right
                         anchors.rightMargin: Theme.spacingM
                         anchors.verticalCenter: parent.verticalCenter
