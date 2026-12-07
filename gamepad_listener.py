@@ -42,10 +42,7 @@ def main():
         if current_has_joystick != has_joystick:
             has_joystick = current_has_joystick
             log(f"Joystick connected status changed to: {has_joystick}")
-            subprocess.Popen([
-                "dms", "ipc", "screenCaptureToolbar", 
-                "controllerConnectionChange", "true" if has_joystick else "false"
-            ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            print(f"CONNECTED:{'true' if has_joystick else 'false'}", flush=True)
 
         if not fds:
             time.sleep(1)
@@ -99,10 +96,7 @@ def main():
                 
                 if btn_name:
                     log(f"Triggered action: {btn_name}")
-                    subprocess.Popen([
-                        "dms", "ipc", "screenCaptureToolbar", 
-                        f"controllerAction{btn_name}"
-                    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    print(f"ACTION:{btn_name}", flush=True)
             except Exception as e:
                 dev = [k for k, v in fds.items() if v == f][0]
                 f.close()

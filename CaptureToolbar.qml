@@ -95,6 +95,8 @@ PluginComponent {
     property bool saveToDisk: (pluginData && pluginData.saveToDisk != null) ? pluginData.saveToDisk : true
     property bool copyToClipboard: (pluginData && pluginData.copyToClipboard != null) ? pluginData.copyToClipboard : true
     property bool annotate: (pluginData && pluginData.annotate != null) ? pluginData.annotate : false
+    property bool freezeScreen: (pluginData && pluginData.freezeScreen != null) ? pluginData.freezeScreen : false
+    property bool timerInOptions: (pluginData && pluginData.timerInOptions != null) ? pluginData.timerInOptions : false
     property string format: (pluginData && pluginData.format) || "png"
     property int quality: (pluginData && pluginData.quality) || 90
     property string customPath: (pluginData && pluginData.customPath) || ""
@@ -287,6 +289,115 @@ PluginComponent {
     readonly property int recPillWindowWidth: 460
     readonly property int recPillWindowHeight: 60
 
+    property string lastDebugCommand: ""
+    property string lastDebugMode: ""
+    property var lastErrorLines: []
+
+    function appendErrorLog(msg) {
+        if (!msg || msg.trim() === "") return;
+        let ts = Qt.formatDateTime(new Date(), "yyyy-MM-dd hh:mm:ss");
+        let lines = root.lastErrorLines.slice();
+        lines.push("[" + ts + "] " + msg.trim());
+        if (lines.length > 50) lines = lines.slice(lines.length - 50);
+        root.lastErrorLines = lines;
+    }
+
+    function writeDebugLog() {
+        let now = Qt.formatDateTime(new Date(), "yyyyMMdd_HHmmss");
+        let fileName = "screenCaptureToolbar_debug_" + now + ".log";
+        let stateSummary =
+            "=== ScreenCaptureToolbar Debug Log ===\n" +
+            "Timestamp: " + new Date().toISOString() + "\n" +
+            "MediaMode: " + root.mediaMode + " | CaptureMode: " + root.captureMode + " | VideoMode: " + root.isVideoMode + "\n" +
+            "Format: " + root.format + " | VideoFormat: " + root.videoFormat + " | AudioFormat: " + root.audioFormat + "\n" +
+            "Annotate: " + root.annotate + " | FreezeScreen: " + root.freezeScreen + " | Stdout: " + root.stdout + " | Pipe: " + root.pipeCommand + "\n" +
+            "MultiMonitorScreenshot: " + root.multiMonitorScreenshot + " | ShowPointer: " + root.showPointer + "\n" +
+            "LastMode: " + (root.lastDebugMode || "none") + "\n" +
+            "LastCommand: " + (root.lastDebugCommand || "none") + "\n\n" +
+            "=== Recent Errors (" + root.lastErrorLines.length + ") ===\n" +
+            (root.lastErrorLines.length > 0 ? root.lastErrorLines.join("\n") : "(none)") + "\n\n" +
+            "=== Environment & Dependencies ===\n";
+
+        let script =
+            "OUT=\"$HOME/Downloads/" + fileName + "\"; " +
+            "mkdir -p \"$HOME/Downloads\"; " +
+            "printf '%s' " + root.shellQuote(stateSummary) + " > \"$OUT\"; " +
+            "echo \"User: $(whoami) | Desktop: ${XDG_CURRENT_DESKTOP:-unknown} | Wayland: ${WAYLAND_DISPLAY:-unset}\" >> \"$OUT\"; " +
+            "for bin in dms gpu-screen-recorder ffmpeg slurp grim wl-copy pactl wtype; do " +
+            "  if command -v \"$bin\" >/dev/null 2>&1; then echo \"  [OK] $bin -> $(command -v \"$bin\")\" >> \"$OUT\"; " +
+            "  else echo \"  [MISSING] $bin\" >> \"$OUT\"; fi; " +
+            "done; " +
+            "if command -v dms >/dev/null 2>&1; then dms ipc call toast infoWith 'Debug Log Saved' \"Saved to ~/Downloads/" + fileName + "\" '' 'screencapture' 2>/dev/null; fi";
+
+        Quickshell.execDetached(["bash", "-c", script]);
+        return "~/Downloads/" + fileName;
+    }
+
+    function triggerCaptureMode(mode) {
+        let prevCapture = root.captureMode;
+        let prevMedia = root.mediaMode;
+        let prevVideo = root.isVideoMode;
+        if (mode) root.captureMode = mode;
+        root.mediaMode = "photo";
+        root.isVideoMode = false;
+        root.takeScreenshot(false);
+        root.captureMode = prevCapture;
+        root.mediaMode = prevMedia;
+        root.isVideoMode = prevVideo;
+        return mode ? ("capture:" + mode) : "captured";
+    }
+
+    function triggerRecordingMode(mode) {
+        if (root.isRecording && !root.isAudioRecording) {
+            root.stopRecording();
+            return "stopped";
+        }
+        if (root.isRecording && root.isAudioRecording) {
+            return "audio_recording_active";
+        }
+        let prevCapture = root.captureMode;
+        let prevMedia = root.mediaMode;
+        let prevVideo = root.isVideoMode;
+        if (mode) root.captureMode = mode;
+        root.mediaMode = "video";
+        root.isVideoMode = true;
+        root.startVideoRecording();
+        root.captureMode = prevCapture;
+        root.mediaMode = prevMedia;
+        root.isVideoMode = prevVideo;
+        return mode ? ("recording:" + mode) : "started";
+    }
+
+    function triggerVoiceSource(source) {
+        if (root.isRecording && root.isAudioRecording) {
+            root.stopRecording();
+            return "stopped";
+        }
+        if (root.isRecording && !root.isAudioRecording) {
+            return "video_recording_active";
+        }
+        let prevSource = root.audioSource;
+        let prevMedia = root.mediaMode;
+        let prevVideo = root.isVideoMode;
+        if (source) root.audioSource = source;
+        root.mediaMode = "audio";
+        root.isVideoMode = false;
+        root.startAudioRecording();
+        root.audioSource = prevSource;
+        root.mediaMode = prevMedia;
+        root.isVideoMode = prevVideo;
+        return source ? ("audio:" + source) : "started";
+    }
+
+    function openInMode(mediaType) {
+        root.mediaMode = mediaType;
+        root.isVideoMode = (mediaType === "video");
+        root._save("mediaMode", mediaType);
+        root._save("isVideoMode", root.isVideoMode);
+        root.open();
+        return "opened:" + mediaType;
+    }
+
     // -- IPC ------------------------------------------------------------------
     IpcHandler {
         target: "screenCaptureToolbar"
@@ -301,195 +412,112 @@ PluginComponent {
             return "opened";
         }
 
+        function openScreenCapture(): string { return root.openInMode("photo"); }
+        function openRecording(): string { return root.openInMode("video"); }
+        function openVoice(): string { return root.openInMode("audio"); }
+
         function close(): string {
             root.close();
             return "closed";
         }
 
         function debugCapture(): string {
-            root.performCapture(false);
-            return "triggered";
+            return root.writeDebugLog();
         }
 
-        /** Reset recording UI if interactive video setup fails (e.g. slurp cancelled). Called from bash. */
-        function cancelRecording(): string {
-            root.isRecording = false;
-            root.isPaused = false;
-            root.isMicCaptured = false;
-            root.isMicMuted = false;
-            root.recordingElapsed = 0;
-            return "cancelled";
-        }
+        function recordingToggle(): string { return root.triggerRecordingMode(""); }
+        function recordingToggleRegion(): string { return root.triggerRecordingMode("interactive"); }
+        function recordingToggleScreen(): string { return root.triggerRecordingMode("monitor"); }
+        function recordingToggleAll(): string { return root.triggerRecordingMode("all"); }
 
-        /** Store PID of spawned recorder for targeted signal handling */
-        function onRecorderStarted(pid: string): string {
-            let parsed = parseInt(pid);
-            if (!isNaN(parsed) && parsed > 0) {
-                root.recorderPid = parsed;
-            }
-            return "pid_recorded";
-        }
+        function voiceToggle(): string { return root.triggerVoiceSource(""); }
+        function voiceToggleMic(): string { return root.triggerVoiceSource("mic"); }
+        function voiceToggleSystem(): string { return root.triggerVoiceSource("system"); }
+        function voiceToggleBoth(): string { return root.triggerVoiceSource("both"); }
 
-        /** Show pill + timer only after region selection / portal begins recording (interactive video). Called from bash. */
-        function recordingStarted(): string {
-            root.isRecording = true;
-            root.isPaused = false;
-            root.recordingElapsed = 0;
-            if (root.showNotify) {
-                let dirMsg = root.videoCustomPath !== "" ? root.videoCustomPath : "~/Videos";
-                Quickshell.execDetached(["notify-send", "Recording Started", "Saving to " + dirMsg]);
-            }
-            return "started";
-        }
+        function screenCaptureToggle(): string { return root.triggerCaptureMode(""); }
+        function screenCaptureToggleRegion(): string { return root.triggerCaptureMode("interactive"); }
+        function screenCaptureToggleWindow(): string { return root.triggerCaptureMode("window"); }
+        function screenCaptureToggleScreen(): string { return root.triggerCaptureMode("monitor"); }
+        function screenCaptureToggleFull(): string { return root.triggerCaptureMode("full"); }
+        function screenCaptureToggleAll(): string { return root.triggerCaptureMode("all"); }
+        function screenCaptureToggleScroll(): string { return root.triggerCaptureMode("scroll"); }
+    }
 
-        function controllerToggle(): string {
-            if (!root.enableController) return "controller disabled";
-            if (overlay.visible) {
-                root.close();
-                return "closed";
-            } else {
-                root.captureMode = "monitor";
-                root.videoMonitor = "Focused";
-                root._save("captureMode", "monitor");
-                root._save("videoMonitor", "Focused");
-                root.open();
-                return "opened";
-            }
+    function handleControllerEvent(line) {
+        if (!line) return;
+        if (line.startsWith("CONNECTED:")) {
+            root.controllerConnected = (line.substring(10) === "true");
+            return;
         }
-
-        function controllerConnectionChange(connectedStr): string {
-            root.controllerConnected = (connectedStr === "true");
-            return "status updated";
+        if (!root.enableController || !line.startsWith("ACTION:")) return;
+        let btn = line.substring(7);
+        if (btn === "HOME") {
+            if (root.isRecording) root.stopRecording();
+            return;
         }
+        if (!overlay.visible) return;
 
-        function controllerActionA(): string {
-            if (!root.enableController) return "controller disabled";
-            if (!overlay.visible) return "toolbar not open";
-            
+        if (btn === "A") {
             if (root.settingsExpanded || root.delayExpanded || root.monitorExpanded) {
                 Quickshell.execDetached(["wtype", "-k", "Return"]);
-                return "A executed (selected popup item)";
+            } else {
+                root.performCapture(false);
             }
-            
-            root.performCapture(false);
-            return "A executed";
-        }
-
-        function controllerActionB(): string {
-            if (!root.enableController) return "controller disabled";
-            if (!overlay.visible) return "toolbar not open";
-            if (root.settingsExpanded) { root.settingsExpanded = false; return "settings closed"; }
-            if (root.delayExpanded) { root.delayExpanded = false; return "delay closed"; }
-            if (root.monitorExpanded) { root.monitorExpanded = false; return "monitor closed"; }
-            root.close();
-            return "B executed";
-        }
-
-        function controllerActionHOME(): string {
-            if (!root.enableController) return "controller disabled";
-            if (root.isRecording) {
-                root.stopRecording();
-                return "HOME executed (stopped recording)";
-            }
-            return "HOME executed";
-        }
-
-        function controllerActionUP(): string {
-            if (!root.enableController || !overlay.visible) return "";
+        } else if (btn === "B") {
+            if (root.settingsExpanded) root.settingsExpanded = false;
+            else if (root.delayExpanded) root.delayExpanded = false;
+            else if (root.monitorExpanded) root.monitorExpanded = false;
+            else root.close();
+        } else if (btn === "UP") {
             if (root.settingsExpanded || root.delayExpanded || root.monitorExpanded) {
-                if (root.monitorExpanded) {
-                    root.monitorSelectedIndex = Math.max(0, root.monitorSelectedIndex - 1);
-                } else if (root.delayExpanded) {
-                    root.delaySelectedIndex = Math.max(0, root.delaySelectedIndex - 1);
-                } else {
-                    Quickshell.execDetached(["wtype", "-M", "shift", "-k", "Tab", "-m", "shift"]);
-                }
-                return "UP navigated";
+                if (root.monitorExpanded) root.monitorSelectedIndex = Math.max(0, root.monitorSelectedIndex - 1);
+                else if (root.delayExpanded) root.delaySelectedIndex = Math.max(0, root.delaySelectedIndex - 1);
+                else Quickshell.execDetached(["wtype", "-M", "shift", "-k", "Tab", "-m", "shift"]);
+            } else {
+                root.settingsExpanded = false;
+                root.delayExpanded = false;
+                root.monitorExpanded = !root.monitorExpanded;
+                root.monitorSelectedIndex = 0;
             }
-            root.settingsExpanded = false;
-            root.delayExpanded = false;
-            root.monitorExpanded = !root.monitorExpanded;
-            root.monitorSelectedIndex = 0;
-            return "UP executed";
-        }
-
-        function controllerActionDOWN(): string {
-            if (!root.enableController || !overlay.visible) return "";
+        } else if (btn === "DOWN") {
             if (root.settingsExpanded || root.delayExpanded || root.monitorExpanded) {
-                if (root.monitorExpanded) {
-                    root.monitorSelectedIndex = Math.min(root.monitorList.length - 1, root.monitorSelectedIndex + 1);
-                } else if (root.delayExpanded) {
-                    root.delaySelectedIndex = Math.min(3, root.delaySelectedIndex + 1); // 4 items (0 to 3)
-                } else {
-                    Quickshell.execDetached(["wtype", "-k", "Tab"]);
-                }
-                return "DOWN navigated";
+                if (root.monitorExpanded) root.monitorSelectedIndex = Math.min(root.monitorList.length - 1, root.monitorSelectedIndex + 1);
+                else if (root.delayExpanded) root.delaySelectedIndex = Math.min(3, root.delaySelectedIndex + 1);
+                else Quickshell.execDetached(["wtype", "-k", "Tab"]);
+            } else {
+                root.monitorExpanded = false;
+                root.delayExpanded = false;
+                root.settingsExpanded = !root.settingsExpanded;
             }
-            root.monitorExpanded = false;
-            root.delayExpanded = false;
-            root.settingsExpanded = !root.settingsExpanded;
-            return "DOWN executed";
-        }
-
-        function controllerActionRIGHT(): string {
-            if (!root.enableController || !overlay.visible) return "";
+        } else if (btn === "RIGHT") {
             if (root.settingsExpanded || root.delayExpanded || root.monitorExpanded) {
                 Quickshell.execDetached(["wtype", "-k", "Right"]);
-                return "RIGHT navigated";
-            }
-            if (!root.isVideoMode) {
+            } else if (!root.isVideoMode) {
                 root.settingsExpanded = false;
                 root.monitorExpanded = false;
                 root.delayExpanded = !root.delayExpanded;
             }
-            return "RIGHT executed";
-        }
-
-        function controllerActionLEFT(): string {
-            if (!root.enableController || !overlay.visible) return "";
+        } else if (btn === "LEFT") {
             if (root.settingsExpanded || root.delayExpanded || root.monitorExpanded) {
                 Quickshell.execDetached(["wtype", "-k", "Left"]);
-                return "LEFT navigated";
             }
-            return "LEFT executed";
-        }
-
-        function controllerActionRT(): string {
-            if (!root.enableController) return "controller disabled";
-            if (!overlay.visible) return "toolbar not open";
+        } else if (btn === "RT") {
             root.isVideoMode = true;
-            return "RT executed";
-        }
-
-        function controllerActionLT(): string {
-            if (!root.enableController) return "controller disabled";
-            if (!overlay.visible) return "toolbar not open";
+        } else if (btn === "LT") {
             root.isVideoMode = false;
-            return "LT executed";
-        }
-
-        function controllerActionRB(): string {
-            if (!root.enableController) return "controller disabled";
-            if (!overlay.visible) return "toolbar not open";
+        } else if (btn === "RB") {
             let modes = root.isVideoMode ? ["interactive", "monitor", "all"] : ["interactive", "monitor", "window", "all", "scroll"];
             let idx = modes.indexOf(root.captureMode);
             if (idx === -1) idx = 0;
-            idx = (idx + 1) % modes.length;
-            root.captureMode = modes[idx];
+            root.captureMode = modes[(idx + 1) % modes.length];
             root._save("captureMode", root.captureMode);
-            return "RB executed";
-        }
-
-        function controllerActionLB(): string {
-            if (!root.enableController) return "controller disabled";
-            if (!overlay.visible) return "toolbar not open";
+        } else if (btn === "LB") {
             let modes = root.isVideoMode ? ["interactive", "monitor", "all"] : ["interactive", "monitor", "window", "all", "scroll"];
             let idx = modes.indexOf(root.captureMode);
             if (idx === -1) idx = 0;
-            idx = (idx - 1 + modes.length) % modes.length;
-            root.captureMode = modes[idx];
+            root.captureMode = modes[(idx - 1 + modes.length) % modes.length];
             root._save("captureMode", root.captureMode);
-            return "LB executed";
         }
     }
 
@@ -522,6 +550,67 @@ PluginComponent {
         id: gamepadProcess
         command: ["python3", Qt.resolvedUrl("./gamepad_listener.py").toString().replace(/^file:\/\//, "")]
         running: root.enableController
+        stdout: SplitParser {
+            onRead: data => root.handleControllerEvent(data.trim())
+        }
+    }
+
+    Process {
+        id: screenshotRunnerProcess
+        stderr: SplitParser {
+            onRead: data => root.appendErrorLog("screenshot: " + data)
+        }
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0) {
+                root.appendErrorLog("screenshot exited with code " + exitCode);
+            }
+        }
+    }
+
+    Process {
+        id: recorderRunnerProcess
+        stdout: SplitParser {
+            onRead: data => {
+                let line = data.trim();
+                if (line.startsWith("REC_PID:")) {
+                    let parsed = parseInt(line.substring(8));
+                    if (!isNaN(parsed) && parsed > 0) root.recorderPid = parsed;
+                } else if (line === "REC_STARTED") {
+                    root.isRecording = true;
+                    root.isPaused = false;
+                    root.recordingElapsed = 0;
+                    if (root.showNotify) {
+                        let dirMsg = root.videoCustomPath !== "" ? root.videoCustomPath : "~/Videos";
+                        Quickshell.execDetached(["dms", "ipc", "call", "toast", "infoWith", "Recording Started", "Saving to " + dirMsg, "", "screencapture"]);
+                    }
+                } else if (line === "REC_CANCELLED") {
+                    root.isRecording = false;
+                    root.isPaused = false;
+                    root.isMicCaptured = false;
+                    root.isMicMuted = false;
+                    root.recordingElapsed = 0;
+                }
+            }
+        }
+        stderr: SplitParser {
+            onRead: data => {
+                if (!root.isRecording && !root.isAudioRecording && data.indexOf("update fps:") !== -1) {
+                    root.isRecording = true;
+                    root.isPaused = false;
+                    root.recordingElapsed = 0;
+                    if (root.showNotify) {
+                        let dirMsg = root.videoCustomPath !== "" ? root.videoCustomPath : "~/Videos";
+                        Quickshell.execDetached(["dms", "ipc", "call", "toast", "infoWith", "Recording Started", "Saving to " + dirMsg, "", "screencapture"]);
+                    }
+                }
+                root.appendErrorLog("recorder: " + data);
+            }
+        }
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0 && root.isRecording) {
+                root.appendErrorLog("recorder exited with code " + exitCode);
+            }
+        }
     }
 
     function _save(key, value) {
@@ -551,6 +640,8 @@ PluginComponent {
                 if (key === "copyToClipboard") root.copyToClipboard = value;
                 else if (key === "saveToDisk") root.saveToDisk = value;
                 else if (key === "annotate") root.annotate = value;
+                else if (key === "freezeScreen") root.freezeScreen = value;
+                else if (key === "timerInOptions") root.timerInOptions = value;
                 else if (key === "stdout") root.stdout = value;
                 else if (key === "recordAudio") root.recordAudio = value;
                 else if (key === "recordMic") root.recordMic = value;
@@ -780,6 +871,8 @@ PluginComponent {
         root.saveToDisk = pluginData.saveToDisk !== undefined ? pluginData.saveToDisk : true;
         root.copyToClipboard = pluginData.copyToClipboard !== undefined ? pluginData.copyToClipboard : true;
         root.annotate = pluginData.annotate !== undefined ? pluginData.annotate : false;
+        root.freezeScreen = pluginData.freezeScreen !== undefined ? pluginData.freezeScreen : false;
+        root.timerInOptions = pluginData.timerInOptions !== undefined ? pluginData.timerInOptions : false;
         root.format = pluginData.format || "png";
         root.quality = pluginData.quality || 90;
         root.customPath = pluginData.customPath || "";
@@ -1003,9 +1096,14 @@ PluginComponent {
             ? root.buildMultiMonitorScreenshotCommand(forceEditor)
             : "sleep 0.2; " + root.buildDmsScreenshotCommand(forceEditor);
 
+        root.lastDebugMode = "capture:" + root.captureMode;
+        root.lastDebugCommand = screenshotCmd;
+
         // Close overlay immediately so interactive region selection works
         root.close();
-        Quickshell.execDetached(["bash", "-c", screenshotCmd]);
+        screenshotRunnerProcess.running = false;
+        screenshotRunnerProcess.command = ["bash", "-c", screenshotCmd];
+        screenshotRunnerProcess.running = true;
     }
 
     function startVideoRecording() {
@@ -1052,18 +1150,18 @@ PluginComponent {
             gsrSuffix += " -k " + root.videoCodec;
 
         let prelude = prepends.join("; ");
-        let notifyStartPid = "command -v dms >/dev/null 2>&1 && ( dms ipc call screenCaptureToolbar onRecorderStarted \"$REC_PID\" 2>/dev/null || dms ipc screenCaptureToolbar onRecorderStarted \"$REC_PID\" 2>/dev/null ); ";
+        let notifyStartPid = "echo \"REC_PID:$REC_PID\"; ";
         let scriptBody = "";
         if (root.captureMode === "interactive") {
             // Portal alone is unreliable on niri / some Wayland compositors; use slurp + -w region when available.
             scriptBody =
-                "cancel_rec() { command -v dms >/dev/null 2>&1 && ( dms ipc call screenCaptureToolbar cancelRecording 2>/dev/null || dms ipc screenCaptureToolbar cancelRecording 2>/dev/null ); }; " +
-                "start_rec() { command -v dms >/dev/null 2>&1 && ( dms ipc call screenCaptureToolbar recordingStarted 2>/dev/null || dms ipc screenCaptureToolbar recordingStarted 2>/dev/null ); }; " +
+                "cancel_rec() { echo \"REC_CANCELLED\"; }; " +
+                "start_rec() { echo \"REC_STARTED\"; }; " +
                 "mkdir -p \"" + dir + "\"; " +
                 "if command -v slurp >/dev/null 2>&1; then " +
                 "REGION=$(slurp -f '%wx%h+%x+%y') || { cancel_rec; exit 1; }; " +
                 "[ -z \"$REGION\" ] && { cancel_rec; exit 1; }; " +
-                "start_rec; gpu-screen-recorder -w region -region \"$REGION\"" + gsrSuffix + " & REC_PID=$!; " +
+                "start_rec; gpu-screen-recorder -w \"$REGION\"" + gsrSuffix + " & REC_PID=$!; " +
                 "echo \"$REC_PID\" > " + root.shellQuote(root.recorderPidFile) + "; " + notifyStartPid + "wait $REC_PID; rm -f " + root.shellQuote(root.recorderPidFile) + "; " +
                 "else " +
                 "start_rec; gpu-screen-recorder -w portal" + gsrSuffix + " & REC_PID=$!; " +
@@ -1080,9 +1178,11 @@ PluginComponent {
                 "if [ -n \"$HAS_PORTAL\" ] && { [ \"$XDG_SESSION_TYPE\" = \"wayland\" ] || [ -n \"$WAYLAND_DISPLAY\" ]; }; then " +
                 "gpu-screen-recorder -w portal" + gsrSuffix + " & REC_PID=$!; " +
                 "elif [ \"$XDG_SESSION_TYPE\" = \"wayland\" ] || [ -n \"$WAYLAND_DISPLAY\" ]; then " +
+                "echo \"REC_STARTED\"; " +
                 "if command -v dms >/dev/null 2>&1; then dms ipc call toast warnWith 'Multi-Monitor Recording' 'Recording focused screen. Install a desktop portal (e.g. xdg-desktop-portal-niri) to record all screens on Wayland.' '' 'screencapture' 2>/dev/null; elif command -v notify-send >/dev/null 2>&1; then notify-send 'Multi-Monitor Recording' 'Recording focused screen. Install a desktop portal (e.g. xdg-desktop-portal-niri) to record all screens on Wayland.' -t 5000; fi; " +
                 "gpu-screen-recorder -w \"$MONITOR\"" + gsrSuffix + " & REC_PID=$!; " +
                 "else " +
+                "echo \"REC_STARTED\"; " +
                 "gpu-screen-recorder -w screen" + gsrSuffix + " & REC_PID=$!; " +
                 "fi; " +
                 "echo \"$REC_PID\" > " + root.shellQuote(root.recorderPidFile) + "; " + notifyStartPid + "wait $REC_PID; rm -f " + root.shellQuote(root.recorderPidFile) + "; ";
@@ -1095,9 +1195,10 @@ PluginComponent {
                 "echo \"$REC_PID\" > " + root.shellQuote(root.recorderPidFile) + "; " + notifyStartPid + "wait $REC_PID; rm -f " + root.shellQuote(root.recorderPidFile) + "; ";
         }
 
-        let finalCmd = "sleep 0.5; " + (prelude !== "" ? prelude + "; " + scriptBody : scriptBody);
+        let wasOpen = overlay.visible;
+        let finalCmd = (wasOpen ? "sleep 0.15; " : "") + (prelude !== "" ? prelude + "; " + scriptBody : scriptBody);
 
-        let deferRecordingUi = root.captureMode === "interactive";
+        let deferRecordingUi = (root.captureMode === "interactive" || root.captureMode === "all");
         if (!deferRecordingUi) {
             root.isRecording = true;
             root.isPaused = false;
@@ -1105,9 +1206,20 @@ PluginComponent {
             root.recordingElapsed = 0;
         }
         root.lastSavedVideoPath = path;
+        root.lastDebugMode = "recording:" + root.captureMode;
+        root.lastDebugCommand = finalCmd;
         root.close();
 
-        Quickshell.execDetached(["bash", "-c", finalCmd]);
+        if (recorderRunnerProcess.running) {
+            recorderRunnerProcess.running = false;
+            Qt.callLater(function() {
+                recorderRunnerProcess.command = ["bash", "-c", finalCmd];
+                recorderRunnerProcess.running = true;
+            });
+        } else {
+            recorderRunnerProcess.command = ["bash", "-c", finalCmd];
+            recorderRunnerProcess.running = true;
+        }
 
         if (root.showNotify && !deferRecordingUi) {
             Quickshell.execDetached(["dms", "ipc", "call", "toast", "infoWith", "Recording Started", "Saving to " + dir, "", "screencapture"]);
@@ -1171,7 +1283,7 @@ PluginComponent {
         cmd += "cleanup() { [ -n \"$OLD_BT_PROFILE\" ] && [ -n \"$BT_CARD\" ] && pactl set-card-profile \"$BT_CARD\" \"$OLD_BT_PROFILE\" 2>/dev/null; rm -f " + root.shellQuote(root.recorderPidFile) + "; }; " +
                "trap cleanup EXIT INT TERM; " +
                ffmpegArgs + " & REC_PID=$!; echo \"$REC_PID\" > " + root.shellQuote(root.recorderPidFile) + "; " +
-               "command -v dms >/dev/null 2>&1 && ( dms ipc call screenCaptureToolbar onRecorderStarted \"$REC_PID\" 2>/dev/null || dms ipc screenCaptureToolbar onRecorderStarted \"$REC_PID\" 2>/dev/null ); " +
+               "echo \"REC_PID:$REC_PID\"; " +
                "wait $REC_PID; cleanup;";
 
         root.isRecording = true;
@@ -1181,9 +1293,13 @@ PluginComponent {
         root.isMicMuted = false;
         root.recordingElapsed = 0;
         root.lastSavedAudioPath = path;
+        root.lastDebugMode = "audio:" + root.audioSource;
+        root.lastDebugCommand = cmd;
         root.close();
 
-        Quickshell.execDetached(["bash", "-c", cmd]);
+        recorderRunnerProcess.running = false;
+        recorderRunnerProcess.command = ["bash", "-c", cmd];
+        recorderRunnerProcess.running = true;
 
         if (root.showNotify) {
             Quickshell.execDetached(["dms", "ipc", "call", "toast", "infoWith", "Audio Recording Started", "Saving to " + dir, "", "screencapture"]);
@@ -1282,6 +1398,46 @@ PluginComponent {
         }
     }
 
+
+    // Freeze Screen Layer (Optional, behind dim layer and toolbar)
+    Variants {
+        model: root.freezeScreen ? Quickshell.screens : []
+        delegate: PanelWindow {
+            id: freezeWindow
+            required property var modelData
+            screen: modelData
+            visible: overlay.visible && root.freezeScreen
+            color: "transparent"
+
+            WlrLayershell.namespace: "dms:plugins:screenCaptureToolbar:freeze"
+            WlrLayershell.layer: WlrLayershell.Overlay
+            WlrLayershell.exclusiveZone: -1
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+            anchors {
+                top: true
+                left: true
+                right: true
+                bottom: true
+            }
+
+            ScreencopyView {
+                id: freezeView
+                anchors.fill: parent
+                captureSource: freezeWindow.modelData
+                live: false
+                paintCursor: false
+                Connections {
+                    target: overlay
+                    function onVisibleChanged() {
+                        if (overlay.visible && root.freezeScreen) {
+                            freezeView.captureFrame();
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // Backdrop / Dim Layer (Separate PanelWindow for blur support in Niri / Wayland compositors)
     PanelWindow {
@@ -1718,6 +1874,68 @@ PluginComponent {
                                     }
                                 }
                             }
+
+                    // Capture Delay Segment (when moved to Options Menu)
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: optionsDelayCol.implicitHeight + 20
+                        radius: Theme.cornerRadius || 12
+                        color: Theme.withAlpha(Theme.surfaceContainerHigh || "#303030", 0.5)
+                        visible: root.timerInOptions
+
+                        ColumnLayout {
+                            id: optionsDelayCol
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 6
+
+                            RowLayout {
+                                spacing: 6
+                                DIcon { name: "timer"; size: 15; color: Theme.primary }
+                                StyledText { text: "Capture Delay"; font.pixelSize: 12; font.weight: Font.DemiBold; color: Theme.surfaceText }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                Repeater {
+                                    model: [
+                                        { label: "None", val: 0 },
+                                        { label: "3s", val: 3 },
+                                        { label: "5s", val: 5 },
+                                        { label: "10s", val: 10 }
+                                    ]
+                                    delegate: Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 28
+                                        readonly property bool isSel: root.delaySeconds === modelData.val
+                                        topLeftRadius: index === 0 ? 8 : 3
+                                        bottomLeftRadius: index === 0 ? 8 : 3
+                                        topRightRadius: index === 3 ? 8 : 3
+                                        bottomRightRadius: index === 3 ? 8 : 3
+                                        color: isSel ? Theme.primary : Theme.withAlpha(Theme.surfaceContainerHighest || "#404040", 0.7)
+                                        Behavior on color { ColorAnimation { duration: 120 } }
+
+                                        StyledText {
+                                            anchors.centerIn: parent
+                                            text: modelData.label
+                                            font.pixelSize: 12
+                                            font.weight: isSel ? Font.DemiBold : Font.Normal
+                                            color: isSel ? (Theme.onPrimary || "white") : Theme.surfaceText
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                root.delaySeconds = modelData.val;
+                                                root._save("delaySeconds", root.delaySeconds);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     // Audio Source Segment (Audio Mode)
                     Rectangle {
@@ -2741,7 +2959,7 @@ PluginComponent {
 
                         ToolbarBtn { 
                             id: delayBtn
-                            visible: true
+                            visible: !root.timerInOptions
                             isSegmented: true
                             isFirst: true
                             isLast: false
@@ -2776,7 +2994,7 @@ PluginComponent {
                         ToolbarBtn { 
                             id: settingsBtn
                             isSegmented: true
-                            isFirst: false
+                            isFirst: root.timerInOptions
                             isLast: false
                             iconName: "settings"
                             active: root.settingsExpanded
@@ -3472,7 +3690,6 @@ PluginComponent {
                         font.pixelSize: Theme.fontSizeLarge ? Theme.fontSizeLarge + 6 : 22
                         font.weight: Font.Medium
                         color: Theme.surfaceText || (recPill.isDark ? "white" : "#333333")
-                        font.family: Theme.monoFontFamily || "JetBrains Mono, monospace" // Monospace to prevent shifting
                         width: 70 // Fixed width to prevent shifting neighbors
                         horizontalAlignment: Text.AlignLeft
                         anchors.verticalCenter: parent.verticalCenter
@@ -3575,7 +3792,6 @@ PluginComponent {
                         font.pixelSize: Theme.fontSizeLarge ? Theme.fontSizeLarge + 6 : 22
                         font.weight: Font.Medium
                         color: Theme.surfaceText || (recPill.isDark ? "white" : "#333333")
-                        font.family: Theme.monoFontFamily || "JetBrains Mono, monospace"
                         width: 70
                         anchors.verticalCenter: parent.verticalCenter
                     }

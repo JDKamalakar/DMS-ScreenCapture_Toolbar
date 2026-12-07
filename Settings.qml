@@ -453,13 +453,12 @@ PluginSettings {
                     }
                 }
 
-                // 4. Copy Path on Capture (Last)
+                // 4. Copy Path on Capture
                 Rectangle {
                     width: parent.width
                     height: genRow5.implicitHeight + Theme.spacingM * 2
-                    readonly property real outerR: Theme.cornerRadius
                     readonly property real innerR: 4
-                    topLeftRadius: innerR; topRightRadius: innerR; bottomLeftRadius: outerR; bottomRightRadius: outerR
+                    topLeftRadius: innerR; topRightRadius: innerR; bottomLeftRadius: innerR; bottomRightRadius: innerR
                     color: Theme.withAlpha(Theme.surfaceContainerHigh, 0.5)
                     border.width: 1; border.color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.10)
 
@@ -503,6 +502,129 @@ PluginSettings {
 
                             function loadValue() {
                                 var val = root.loadValue(settingKey, true);
+                                checked = (val === true || val === "true");
+                            }
+                            Component.onCompleted: loadValue()
+
+                            onToggled: isChecked => {
+                                checked = isChecked;
+                                root.saveValue(settingKey, isChecked);
+                            }
+                        }
+                    }
+                }
+
+                // 5. Freeze Screen on Trigger
+                Rectangle {
+                    width: parent.width
+                    height: genRowFreeze.implicitHeight + Theme.spacingM * 2
+                    readonly property real innerR: 4
+                    topLeftRadius: innerR; topRightRadius: innerR; bottomLeftRadius: innerR; bottomRightRadius: innerR
+                    color: Theme.withAlpha(Theme.surfaceContainerHigh, 0.5)
+                    border.width: 1; border.color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.10)
+
+                    RowLayout {
+                        id: genRowFreeze
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: Theme.spacingM; anchors.rightMargin: Theme.spacingM
+                        spacing: Theme.spacingM
+
+                        Rectangle {
+                            width: 32
+                            height: 32
+                            radius: 16
+                            color: freezeScreenToggle.checked ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15) : Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.5)
+                            Layout.alignment: Qt.AlignVCenter
+                            Behavior on color { ColorAnimation { duration: 150 } }
+
+                            DIcon {
+                                name: "ac_unit"
+                                size: 18
+                                color: freezeScreenToggle.checked ? Theme.primary : Theme.surfaceVariantText
+                                anchors.centerIn: parent
+                                Behavior on color { ColorAnimation { duration: 150 } }
+                            }
+                        }
+
+                        Column {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 2
+                            StyledText { text: "Freeze Screen"; font.weight: Font.Medium; color: Theme.surfaceText }
+                            StyledText { text: "Freeze the screen when the capture toolbar is triggered"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        }
+
+                        DToggle {
+                            id: freezeScreenToggle
+                            Layout.alignment: Qt.AlignVCenter
+                            property string settingKey: "freezeScreen"
+                            readonly property alias value: freezeScreenToggle.checked
+                            checked: false
+
+                            function loadValue() {
+                                var val = root.loadValue(settingKey, false);
+                                checked = (val === true || val === "true");
+                            }
+                            Component.onCompleted: loadValue()
+
+                            onToggled: isChecked => {
+                                checked = isChecked;
+                                root.saveValue(settingKey, isChecked);
+                            }
+                        }
+                    }
+                }
+
+                // 6. Move Timer to Options Menu (Last)
+                Rectangle {
+                    width: parent.width
+                    height: genRowTimerInOptions.implicitHeight + Theme.spacingM * 2
+                    readonly property real outerR: Theme.cornerRadius
+                    readonly property real innerR: 4
+                    topLeftRadius: innerR; topRightRadius: innerR; bottomLeftRadius: outerR; bottomRightRadius: outerR
+                    color: Theme.withAlpha(Theme.surfaceContainerHigh, 0.5)
+                    border.width: 1; border.color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.10)
+
+                    RowLayout {
+                        id: genRowTimerInOptions
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: Theme.spacingM; anchors.rightMargin: Theme.spacingM
+                        spacing: Theme.spacingM
+
+                        Rectangle {
+                            width: 32
+                            height: 32
+                            radius: 16
+                            color: timerInOptionsToggle.checked ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15) : Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.5)
+                            Layout.alignment: Qt.AlignVCenter
+                            Behavior on color { ColorAnimation { duration: 150 } }
+
+                            DIcon {
+                                name: "timer"
+                                size: 18
+                                color: timerInOptionsToggle.checked ? Theme.primary : Theme.surfaceVariantText
+                                anchors.centerIn: parent
+                                Behavior on color { ColorAnimation { duration: 150 } }
+                            }
+                        }
+
+                        Column {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 2
+                            StyledText { text: "Move Timer to Options Menu"; font.weight: Font.Medium; color: Theme.surfaceText }
+                            StyledText { text: "Hide the delay button from the toolbar and show it inside the options menu"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        }
+
+                        DToggle {
+                            id: timerInOptionsToggle
+                            Layout.alignment: Qt.AlignVCenter
+                            property string settingKey: "timerInOptions"
+                            readonly property alias value: timerInOptionsToggle.checked
+                            checked: false
+
+                            function loadValue() {
+                                var val = root.loadValue(settingKey, false);
                                 checked = (val === true || val === "true");
                             }
                             Component.onCompleted: loadValue()
