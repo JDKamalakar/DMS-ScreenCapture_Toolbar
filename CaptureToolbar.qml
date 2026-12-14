@@ -124,6 +124,7 @@ PluginComponent {
     property bool copyToClipboard: (pluginData && pluginData.copyToClipboard != null) ? pluginData.copyToClipboard : true
     property bool annotate: (pluginData && pluginData.annotate != null) ? pluginData.annotate : false
     property bool freezeScreen: (pluginData && pluginData.freezeScreen != null) ? pluginData.freezeScreen : false
+    property bool _freezeHolding: false
     property bool timerInOptions: (pluginData && pluginData.timerInOptions != null) ? pluginData.timerInOptions : false
     property bool showCaptureButton: (pluginData && pluginData.showCaptureButton != null) ? pluginData.showCaptureButton : false
     property string format: (pluginData && pluginData.format) || "png"
@@ -704,6 +705,7 @@ PluginComponent {
             onRead: data => root.appendErrorLog("screenshot: " + data)
         }
         onExited: (exitCode, exitStatus) => {
+            root._freezeHolding = false;
             if (exitCode !== 0) {
                 root.appendErrorLog("screenshot exited with code " + exitCode);
             }
@@ -1248,6 +1250,10 @@ PluginComponent {
         root.lastDebugMode = "capture:" + root.captureMode;
         root.lastDebugCommand = screenshotCmd;
 
+        if (root.freezeScreen) {
+            root._freezeHolding = true;
+        }
+
         // Close overlay immediately so interactive region selection works
         root.close();
         screenshotRunnerProcess.running = false;
@@ -1564,7 +1570,7 @@ PluginComponent {
             id: freezeWindow
             required property var modelData
             screen: modelData
-            visible: overlay.visible && root.freezeScreen
+            visible: (overlay.visible || root._freezeHolding) && root.freezeScreen
             color: "transparent"
 
             WlrLayershell.namespace: "dms:plugins:screenCaptureToolbar:freeze"
