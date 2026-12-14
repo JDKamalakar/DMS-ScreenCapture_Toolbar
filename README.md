@@ -134,6 +134,35 @@ To open the toolbar from a keyboard shortcut, add an entry in **DMS Settings** -
 - Type: `Run a program`
 - Action: `dms ipc call screenCaptureToolbar toggle`
 
+### IPC Commands
+
+Run any command via `dms ipc call screenCaptureToolbar <command>`:
+
+| Command | Use |
+| :--- | :--- |
+| `open` | Opens the capture toolbar overlay in the last GUI-selected mode. |
+| `close` | Closes the capture toolbar overlay. |
+| `toggle` | Toggles the capture toolbar overlay open/closed in the last GUI-selected mode. |
+| `openScreenCapture` | Opens the toolbar in screenshot mode. |
+| `openRecording` | Opens the toolbar in video recording mode. |
+| `openVoice` | Opens the toolbar in audio/voice recording mode. |
+| `debugCapture` | Saves a debug log to `~/Downloads/screenCaptureToolbar_debug_<timestamp>.log` and shows a toast. |
+| `screenCaptureToggle` | Takes a screenshot immediately using the current mode and settings. |
+| `screenCaptureToggleRegion` | Takes an interactive region screenshot (without changing the saved GUI mode). |
+| `screenCaptureToggleWindow` | Takes a focused window screenshot (without changing the saved GUI mode). |
+| `screenCaptureToggleScreen` | Takes a monitor screenshot (without changing the saved GUI mode). |
+| `screenCaptureToggleFull` | Takes a focused full-screen screenshot (without changing the saved GUI mode). |
+| `screenCaptureToggleAll` | Takes a combined all-outputs screenshot (without changing the saved GUI mode). |
+| `screenCaptureToggleScroll` | Starts a scrolling screenshot capture (without changing the saved GUI mode). |
+| `recordingToggle` | Starts video recording with the current mode, or stops it if video recording is already active. |
+| `recordingToggleRegion` | Starts interactive region video recording, or stops it if video recording is already active. |
+| `recordingToggleScreen` | Starts monitor video recording, or stops it if video recording is already active. |
+| `recordingToggleAll` | Starts all-outputs/portal video recording, or stops it if video recording is already active. |
+| `voiceToggle` | Starts audio recording with the current source, or stops it if audio recording is already active. |
+| `voiceToggleMic` | Starts microphone-only audio recording, or stops it if audio recording is already active. |
+| `voiceToggleSystem` | Starts system-audio-only recording, or stops it if audio recording is already active. |
+| `voiceToggleBoth` | Starts combined mic + system audio recording, or stops it if audio recording is already active. |
+
 </div>
 
 ## Multi-Monitor Screenshots

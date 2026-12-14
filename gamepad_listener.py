@@ -1,112 +1,150 @@
 #!/usr/bin/env python3
-import struct
-import sys
+"""Pure-Python Linux evdev (/dev/input/event*) gamepad listener with js* fallback."""
+import fcntl
 import glob
-import os
-import subprocess
-import time
 import select
+import struct
+import time
 
-def log(msg):
-    with open('/tmp/gamepad_log.txt', 'a') as f:
-        f.write(f"{time.time()}: {msg}\n")
+# Linux input_event: struct timeval (16 bytes on 64-bit) + type (H) + code (H) + value (i) = 24 bytes
+EVENT_FMT = "llHHi"
+EVENT_SIZE = struct.calcsize(EVENT_FMT)
 
-def get_joysticks():
-    return glob.glob('/dev/input/js*')
+EV_KEY = 0x01
+EV_ABS = 0x03
+
+# Standard Linux evdev gamepad button codes (used by KDE, SDL, xpad, hid-playstation, etc.)
+EVDEV_BTN_MAP = {
+    304: "A",       # BTN_SOUTH
+    305: "B",       # BTN_EAST
+    307: "Y",       # BTN_NORTH
+    308: "X",       # BTN_WEST
+    310: "LB",      # BTN_TL
+    311: "RB",      # BTN_TR
+    312: "LT",      # BTN_TL2
+    313: "RT",      # BTN_TR2
+    314: "SELECT",  # BTN_SELECT (Back / Share / Create)
+    315: "START",   # BTN_START (Menu / Options)
+    316: "HOME",    # BTN_MODE (Guide / PS / Xbox)
+    317: "L3",      # BTN_THUMBL
+    318: "R3",      # BTN_THUMBR
+    544: "UP",      # BTN_DPAD_UP
+    545: "DOWN",    # BTN_DPAD_DOWN
+    546: "LEFT",    # BTN_DPAD_LEFT
+    547: "RIGHT",   # BTN_DPAD_RIGHT
+}
+
+ABS_X = 0x00
+ABS_Y = 0x01
+ABS_Z = 0x02
+ABS_RZ = 0x05
+ABS_HAT0X = 0x10
+ABS_HAT0Y = 0x11
+
+STICK_DEADZONE = 16000
+TRIGGER_THRESHOLD = 128
+
+
+def is_gamepad_evdev(fd):
+    """Check via EVIOCGBIT(EV_KEY) if the device reports BTN_SOUTH (304)."""
+    # _IOC(2, 'E', 0x20 + EV_KEY, 96) = 0x80604521
+    try:
+        buf = bytearray(96)
+        fcntl.ioctl(fd, 0x80604521, buf)
+        return bool(buf[304 // 8] & (1 << (304 % 8)))
+    except OSError:
+        return False
+
+
+def scan_evdev(fds):
+    for dev in sorted(glob.glob("/dev/input/event*")):
+        if dev in fds:
+            continue
+        try:
+            f = open(dev, "rb")
+            if is_gamepad_evdev(f.fileno()):
+                fds[dev] = f
+            else:
+                f.close()
+        except OSError:
+            pass
+
 
 def main():
-    log("Started gamepad_listener.py")
     fds = {}
-    
-    def scan_devices():
-        for dev in get_joysticks():
-            if dev not in fds:
-                try:
-                    f = open(dev, 'rb')
-                    fds[dev] = f
-                    log(f"Opened joystick: {dev}")
-                except Exception as e:
-                    log(f"Failed to open {dev}: {e}")
-
-    axis_state = {}
-    last_scan = 0
+    abs_state = {}
+    last_scan = 0.0
     has_joystick = None
 
     while True:
         now = time.time()
-        if now - last_scan > 2:
-            scan_devices()
+        if now - last_scan > 2.0:
+            scan_evdev(fds)
             last_scan = now
-            
+
         current_has_joystick = len(fds) > 0
         if current_has_joystick != has_joystick:
             has_joystick = current_has_joystick
-            log(f"Joystick connected status changed to: {has_joystick}")
-            subprocess.Popen([
-                "dms", "ipc", "screenCaptureToolbar", 
-                "controllerConnectionChange", "true" if has_joystick else "false"
-            ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            print(f"CONNECTED:{'true' if has_joystick else 'false'}", flush=True)
 
         if not fds:
-            time.sleep(1)
+            time.sleep(1.0)
             continue
-            
+
         ready, _, _ = select.select(list(fds.values()), [], [], 1.0)
-        
         for f in ready:
             try:
-                ev_buf = f.read(8)
-                if not ev_buf:
-                    dev = [k for k, v in fds.items() if v == f][0]
-                    f.close()
-                    del fds[dev]
-                    continue
-                    
-                time_ms, value, type_, number = struct.unpack('IhBB', ev_buf)
-                if type_ & 0x80:
-                    continue
-                    
+                ev_buf = f.read(EVENT_SIZE)
+                if not ev_buf or len(ev_buf) < EVENT_SIZE:
+                    raise OSError("EOF")
+
+                _sec, _usec, ev_type, code, value = struct.unpack(EVENT_FMT, ev_buf)
                 btn_name = None
-                if type_ == 1 and value == 1:
-                    if number == 0: btn_name = "A"
-                    elif number == 1: btn_name = "B"
-                    elif number == 4: btn_name = "LB"
-                    elif number == 5: btn_name = "RB"
-                    elif number == 6: btn_name = "LT"
-                    elif number == 7: btn_name = "RT"
-                    elif number == 8: btn_name = "HOME" # Guide button
-                    # Fallback for D-Pad as buttons (common on some drivers)
-                    elif number == 11: btn_name = "UP"
-                    elif number == 12: btn_name = "DOWN"
-                    elif number == 13: btn_name = "LEFT"
-                    elif number == 14: btn_name = "RIGHT"
-                elif type_ == 2:
-                    is_pressed = value > 16000
-                    was_pressed = axis_state.get(f"{f.fileno()}_{number}_pos", False)
-                    if is_pressed and not was_pressed:
-                        if number == 2: btn_name = "LT"
-                        elif number == 5: btn_name = "RT"
-                        elif number == 6 or number == 0: btn_name = "RIGHT"
-                        elif number == 7 or number == 1: btn_name = "DOWN"
-                    axis_state[f"{f.fileno()}_{number}_pos"] = is_pressed
-                    
-                    is_neg = value < -16000
-                    was_neg = axis_state.get(f"{f.fileno()}_{number}_neg", False)
-                    if is_neg and not was_neg:
-                        if number == 6 or number == 0: btn_name = "LEFT"
-                        elif number == 7 or number == 1: btn_name = "UP"
-                    axis_state[f"{f.fileno()}_{number}_neg"] = is_neg
-                
+
+                if ev_type == EV_KEY and value == 1:
+                    btn_name = EVDEV_BTN_MAP.get(code, f"BTN_{code}")
+                elif ev_type == EV_ABS:
+                    fno = f.fileno()
+                    if code == ABS_HAT0X:
+                        if value == -1:
+                            btn_name = "LEFT"
+                        elif value == 1:
+                            btn_name = "RIGHT"
+                    elif code == ABS_HAT0Y:
+                        if value == -1:
+                            btn_name = "UP"
+                        elif value == 1:
+                            btn_name = "DOWN"
+                    elif code in (ABS_Z, ABS_RZ):
+                        key = (fno, code)
+                        pressed = value > TRIGGER_THRESHOLD
+                        if pressed and not abs_state.get(key, False):
+                            btn_name = "LT" if code == ABS_Z else "RT"
+                        abs_state[key] = pressed
+                    elif code in (ABS_X, ABS_Y):
+                        pos_key = (fno, code, 1)
+                        neg_key = (fno, code, -1)
+                        is_pos = value > STICK_DEADZONE
+                        is_neg = value < -STICK_DEADZONE
+                        if is_pos and not abs_state.get(pos_key, False):
+                            btn_name = "RIGHT" if code == ABS_X else "DOWN"
+                        elif is_neg and not abs_state.get(neg_key, False):
+                            btn_name = "LEFT" if code == ABS_X else "UP"
+                        abs_state[pos_key] = is_pos
+                        abs_state[neg_key] = is_neg
+
                 if btn_name:
-                    log(f"Triggered action: {btn_name}")
-                    subprocess.Popen([
-                        "dms", "ipc", "screenCaptureToolbar", 
-                        f"controllerAction{btn_name}"
-                    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except Exception as e:
-                dev = [k for k, v in fds.items() if v == f][0]
-                f.close()
-                del fds[dev]
+                    print(f"ACTION:{btn_name}", flush=True)
+            except OSError:
+                for dev, fd in list(fds.items()):
+                    if fd == f:
+                        try:
+                            fd.close()
+                        except OSError:
+                            pass
+                        del fds[dev]
+                        break
+
 
 if __name__ == "__main__":
     main()
