@@ -77,22 +77,34 @@ jobs:
               core.warning(`Error finding previous tags: ${err.message}`);
             }
 
-            // 4. Generate changelog of commits between previous tag and HEAD
+            // 4. Extract changelog for this version from CHANGELOG.md (fallback to git log)
             let changelog = '';
             try {
-              const range = prevTag ? `${prevTag}..HEAD` : 'HEAD';
-              core.info(`Generating changelog for git log range: ${range}`);
-              
-              const gitLog = execSync(`git log ${range} --pretty=format:"* %s ([%h](https://github.com/${context.repo.owner}/${context.repo.repo}/commit/%H))" --no-merges`, { encoding: 'utf8' }).trim();
-              
-              if (gitLog) {
-                changelog = `### What's Changed\n\n${gitLog}\n`;
-              } else {
-                changelog = `### What's Changed\n\n* Release version ${currentVersion}\n`;
+              if (fs.existsSync('CHANGELOG.md')) {
+                const md = fs.readFileSync('CHANGELOG.md', 'utf8');
+                const escapedTag = tagName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const regex = new RegExp(`^##\\s+${escapedTag}\\s*\\n([\\s\\S]*?)(?=^##\\s+v|\\Z)`, 'm');
+                const match = md.match(regex);
+                if (match && match[1] && match[1].trim()) {
+                  changelog = `### What's Changed\n\n${match[1].trim()}\n`;
+                }
               }
             } catch (err) {
-              core.warning(`Failed to extract git log: ${err.message}`);
-              changelog = `### What's Changed\n\n* Release version ${currentVersion}\n`;
+              core.warning(`Failed to parse CHANGELOG.md: ${err.message}`);
+            }
+
+            if (!changelog) {
+              try {
+                const range = prevTag ? `${prevTag}..HEAD` : 'HEAD';
+                core.info(`Generating changelog for git log range: ${range}`);
+                const gitLog = execSync(`git log ${range} --pretty=format:"* %s ([%h](https://github.com/${context.repo.owner}/${context.repo.repo}/commit/%H))" --no-merges`, { encoding: 'utf8' }).trim();
+                changelog = gitLog
+                  ? `### What's Changed\n\n${gitLog}\n`
+                  : `### What's Changed\n\n* Release version ${currentVersion}\n`;
+              } catch (err) {
+                core.warning(`Failed to extract git log: ${err.message}`);
+                changelog = `### What's Changed\n\n* Release version ${currentVersion}\n`;
+              }
             }
 
             if (prevTag) {

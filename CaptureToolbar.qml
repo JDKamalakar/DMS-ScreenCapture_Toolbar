@@ -123,6 +123,8 @@ PluginComponent {
     property bool saveToDisk: (pluginData && pluginData.saveToDisk != null) ? pluginData.saveToDisk : true
     property bool copyToClipboard: (pluginData && pluginData.copyToClipboard != null) ? pluginData.copyToClipboard : true
     property bool annotate: (pluginData && pluginData.annotate != null) ? pluginData.annotate : false
+    property bool annotateOnEditShortcut: (pluginData && pluginData.annotateOnEditShortcut != null) ? pluginData.annotateOnEditShortcut : false
+    property bool dmsSupportsAnnotate: false
     property bool freezeScreen: (pluginData && pluginData.freezeScreen != null) ? pluginData.freezeScreen : false
     property bool _freezeHolding: false
     property bool timerInOptions: (pluginData && pluginData.timerInOptions != null) ? pluginData.timerInOptions : false
@@ -700,6 +702,15 @@ PluginComponent {
     }
 
     Process {
+        id: dmsAnnotateCheckProc
+        command: ["bash", "-c", "dms screenshot --help 2>&1 | grep -q -- --annotate"]
+        running: true
+        onExited: (exitCode, exitStatus) => {
+            root.dmsSupportsAnnotate = (exitCode === 0);
+        }
+    }
+
+    Process {
         id: screenshotRunnerProcess
         stderr: SplitParser {
             onRead: data => root.appendErrorLog("screenshot: " + data)
@@ -784,6 +795,7 @@ PluginComponent {
                 if (key === "copyToClipboard") root.copyToClipboard = value;
                 else if (key === "saveToDisk") root.saveToDisk = value;
                 else if (key === "annotate") root.annotate = value;
+                else if (key === "annotateOnEditShortcut") root.annotateOnEditShortcut = value;
                 else if (key === "freezeScreen") root.freezeScreen = value;
                 else if (key === "timerInOptions") root.timerInOptions = value;
                 else if (key === "showCaptureButton") root.showCaptureButton = value;
@@ -1020,6 +1032,7 @@ PluginComponent {
         root.saveToDisk = pluginData.saveToDisk !== undefined ? pluginData.saveToDisk : true;
         root.copyToClipboard = pluginData.copyToClipboard !== undefined ? pluginData.copyToClipboard : true;
         root.annotate = pluginData.annotate !== undefined ? pluginData.annotate : false;
+        root.annotateOnEditShortcut = pluginData.annotateOnEditShortcut !== undefined ? pluginData.annotateOnEditShortcut : false;
         root.freezeScreen = pluginData.freezeScreen !== undefined ? pluginData.freezeScreen : false;
         root.timerInOptions = pluginData.timerInOptions !== undefined ? pluginData.timerInOptions : false;
         root.showCaptureButton = pluginData.showCaptureButton !== undefined ? pluginData.showCaptureButton : false;
@@ -1114,14 +1127,16 @@ PluginComponent {
     }
 
     function buildDmsScreenshotCommand(forceEditor) {
-        let useStdout = forceEditor || (root.stdout && !root.enableEditorShortcut);
+        let forceAnnotate = forceEditor && root.annotateOnEditShortcut && root.dmsSupportsAnnotate && root.captureMode !== "scroll";
+        let useStdout = !forceAnnotate && (forceEditor || (root.stdout && !root.enableEditorShortcut));
+        let wantAnnotate = root.dmsSupportsAnnotate && root.captureMode !== "scroll" && !useStdout && (root.annotateOnEditShortcut ? forceAnnotate : root.annotate);
         let editorCommand = root.effectivePipeCommand();
         let dir = root.screenshotDir();
         let dmsStr = "dms screenshot";
         let isDraw = false;
 
         if (root.captureMode === "interactive") {
-            if (root.annotate && !useStdout) {
+            if (wantAnnotate) {
                 dmsStr = "dms screenshot draw";
                 isDraw = true;
             } else {
@@ -1146,12 +1161,10 @@ PluginComponent {
 
         dmsStr += root.showPointer ? " --cursor=on" : " --cursor=off";
 
-        if (root.captureMode === "interactive") {
+        if (root.dmsSupportsAnnotate && root.captureMode !== "scroll") {
             if (!isDraw) {
-                dmsStr += " --annotate=false";
+                dmsStr += wantAnnotate ? " --annotate" : " --annotate=false";
             }
-        } else {
-            dmsStr += " --annotate=false";
         }
 
         if (!root.saveToDisk) dmsStr += " --no-file";
@@ -1719,7 +1732,7 @@ PluginComponent {
                     event.accepted = true;
                     let isCtrl = !!(event.modifiers & Qt.ControlModifier);
                     let isSwap = !!root.swapCaptureKeys;
-                    let editorOn = !!root.stdout;
+                    let editorOn = !!root.stdout || (!!root.annotateOnEditShortcut && root.dmsSupportsAnnotate);
                     let editorShortcutEnabled = !!root.enableEditorShortcut;
                     
                     if (!isSwap) {
@@ -1973,8 +1986,8 @@ PluginComponent {
                                 }
                                 SettingToggle {
                                     label: "Annotate Region Captures"; iconName: "draw"; active: root.annotate
-                                    enabled: !root.multiMonitorScreenshot
-                                    opacity: root.multiMonitorScreenshot ? 0.45 : 1.0
+                                    enabled: !root.multiMonitorScreenshot && root.dmsSupportsAnnotate
+                                    opacity: (!root.multiMonitorScreenshot && root.dmsSupportsAnnotate) ? 1.0 : 0.45
                                     onToggled: { root.annotate = !root.annotate; root._save("annotate", root.annotate) }
                                 }
                                 SettingToggle { 
@@ -3319,12 +3332,13 @@ PluginComponent {
                         if (root.isVideoMode) return "Press Space To Record";
                         
                         let isSwap = !!root.swapCaptureKeys;
-                        let editorOn = !!root.stdout;
+                        let editorOn = !!root.stdout || (!!root.annotateOnEditShortcut && root.dmsSupportsAnnotate);
                         let editorShortcutEnabled = !!root.enableEditorShortcut;
                         
                         let canEdit = editorOn && editorShortcutEnabled;
-                        let spaceAction = isSwap ? (canEdit ? "Edit" : "") : "Capture";
-                        let ctrlSpaceAction = isSwap ? "Capture" : (canEdit ? "Edit" : "");
+                        let editLabel = (root.annotateOnEditShortcut && root.dmsSupportsAnnotate) ? "Annotate" : "Edit";
+                        let spaceAction = isSwap ? (canEdit ? editLabel : "") : "Capture";
+                        let ctrlSpaceAction = isSwap ? "Capture" : (canEdit ? editLabel : "");
                         
                         if (spaceAction && ctrlSpaceAction) 
                             return "Space: " + spaceAction + "  •  Ctrl+Space: " + ctrlSpaceAction;

@@ -19,6 +19,16 @@ PluginSettings {
     activeFocusOnTab: true
 
     property var monitorList: [{label: "Focused", value: "Focused"}]
+    property bool dmsSupportsAnnotate: false
+
+    Process {
+        id: dmsAnnotateCheckProc
+        command: ["bash", "-c", "dms screenshot --help 2>&1 | grep -q -- --annotate"]
+        running: true
+        onExited: (exitCode, exitStatus) => {
+            root.dmsSupportsAnnotate = (exitCode === 0);
+        }
+    }
 
     Timer {
         running: true
@@ -953,6 +963,68 @@ PluginSettings {
                             Layout.alignment: Qt.AlignVCenter
                             property string settingKey: "annotate"
                             readonly property alias value: annotateToggle.checked
+                            checked: false
+
+                            function loadValue() {
+                                var val = root.loadValue(settingKey, false);
+                                checked = (val === true || val === "true");
+                            }
+                            Component.onCompleted: loadValue()
+
+                            onToggled: isChecked => {
+                                checked = isChecked;
+                                root.saveValue(settingKey, isChecked);
+                            }
+                        }
+                    }
+                }
+
+                // 5b. Replace Edit Shortcut with Annotate
+                Rectangle {
+                    width: parent.width
+                    height: ssRowAnnotateEdit.implicitHeight + Theme.spacingM * 2
+                    readonly property real innerR: 4
+                    topLeftRadius: innerR; topRightRadius: innerR; bottomLeftRadius: innerR; bottomRightRadius: innerR
+                    color: Theme.withAlpha(Theme.surfaceContainerHigh, 0.5)
+                    border.width: 1; border.color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.10)
+                    enabled: root.dmsSupportsAnnotate
+                    opacity: root.dmsSupportsAnnotate ? 1.0 : 0.45
+                    Behavior on opacity { NumberAnimation { duration: 150 } }
+
+                    RowLayout {
+                        id: ssRowAnnotateEdit
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: Theme.spacingM; anchors.rightMargin: Theme.spacingM
+                        spacing: Theme.spacingM
+
+                        Rectangle {
+                            width: 32; height: 32; radius: 16
+                            color: annotateEditToggle.checked ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15) : Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.5)
+                            Layout.alignment: Qt.AlignVCenter
+                            Behavior on color { ColorAnimation { duration: 150 } }
+
+                            DIcon {
+                                name: "edit_note"
+                                size: 18
+                                color: annotateEditToggle.checked ? Theme.primary : Theme.surfaceVariantText
+                                anchors.centerIn: parent
+                                Behavior on color { ColorAnimation { duration: 150 } }
+                            }
+                        }
+
+                        Column {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 2
+                            StyledText { text: "Replace Edit Shortcut with Annotate"; font.weight: Font.Medium; color: Theme.surfaceText }
+                            StyledText { text: "Use DMS built-in annotation instead of external editor when pressing the edit shortcut"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        }
+
+                        DToggle {
+                            id: annotateEditToggle
+                            Layout.alignment: Qt.AlignVCenter
+                            property string settingKey: "annotateOnEditShortcut"
+                            readonly property alias value: annotateEditToggle.checked
                             checked: false
 
                             function loadValue() {
