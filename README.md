@@ -8,7 +8,7 @@
 
 ### Premium Screen Capture Management
 
-A high-end, glassmorphic floating pill toolbar for the Dank Material Shell. Seamlessly switch between photo and video modes with tactile animations and dynamic, mode-aware controls.
+A high-end, glassmorphic floating pill toolbar for DMS. Seamlessly switch between photo and video modes with tactile animations and dynamic, mode-aware controls.
 
 [![DMS Compatible](https://img.shields.io/badge/DMS-Compatible-purple.svg?labelColor=27303D)](https://github.com/Dank-Material-Shell)
 [![License](https://img.shields.io/badge/License-DMS-blue.svg?labelColor=27303D&color=0877d2)](https://github.com/DankMaterialShell)
@@ -18,7 +18,7 @@ A high-end, glassmorphic floating pill toolbar for the Dank Material Shell. Seam
 
 [![DMS Plugin Gallery](https://img.shields.io/badge/DMS-Plugin%20Gallery-06599d?style=flat-square&logo=linux&logoColor=white)](https://danklinux.com/plugins)
 
-_Requires Dank Material Shell (DMS) 1.0 or higher._
+_Requires DMS 2.0 or higher._
 
 ## Requirements
 
@@ -28,7 +28,7 @@ To ensure all features work correctly, the following dependencies are recommende
 <summary><b>View System Dependencies</b></summary>
 <div align="left">
 
-- **Dank Material Shell (DMS)** 1.0 or higher.
+- **DMS** 2.0 or higher.
 - **slurp**: Required for **Interactive Mode** region selection.
 - **grim**: Required for screen capturing.
 - **gpu-screen-recorder**: Required for high-performance video recording.
@@ -101,6 +101,8 @@ The toolbar fully supports native gamepad and controller interactions without th
 - **`B Button`**: Dismiss the toolbar or close the currently active popup.
 - **`Home / Guide`**: Stop an active screen recording (usable while the toolbar is hidden).
 
+Includes native `evdev` controller support, Options menu navigation, and a configurable **Controller Open Mode** setting.
+
 </div>
 </details>
 
@@ -112,16 +114,20 @@ The toolbar fully supports native gamepad and controller interactions without th
 - **Multi-Monitor Recording Pill**: "Click-to-Move" logic with screen-aware positioning, allowing you to move the recording pill across connected displays.
 - **Adaptive Theme Support**: Intelligent UI that dynamically flips icon and text colors between black and white based on your theme brightness for guaranteed visibility.
 - **Smart Recording Pill**: A collapsible, high-frequency overlay that displays live recording duration and provides instant access to stop, pause, and screenshot actions.
-- **Tactile Interaction**: Features playful 360° spins, tilt-and-jump micro-animations, and responsive Dank Ripples on every interactive element.
+- **Tactile Interaction**: Features playful 360° spins, tilt-and-jump micro-animations, and responsive ripple animations on every interactive element.
 - **Dynamic Settings**: A context-aware popup bubble that automatically filters capture settings (FPS, Audio, Formats) based on your active mode (Photo vs. Video).
 - **Flexible Recording Audio**: Record system output audio and microphone input independently.
 - **Standalone Audio Recorder**: Optional audio recording capability supporting MP3, Opus, FLAC, WAV, AAC (M4A), and OGG formats with customizable quality presets.
 - **Separate Output Settings**: Screenshots, video recordings, and audio recordings can use independent custom directories and filenames.
 - **Versatile Capture**: Native support for interactive region selection, active monitor focus, full-workspace grabbing, scrolling stitched screenshot (`dms screenshot scroll`), and optional `slurp` + `grim` multi-monitor screenshots.
 - **Scrolling Screenshot (Stitched)**: Seamlessly capture tall web pages and document lists with automatic scrolling capture and configurable scroll interval cadence (30–1000ms).
-- **Configurable Capture Delay**: For non-interactive screenshot modes, a **Timer** icon allows choosing 3s, 5s, or 10s delays for capture.
+- **Configurable Capture Delay**: For non-interactive screenshot modes, a **Timer** icon allows choosing 3s, 5s, or 10s delays for capture, with an optional **Move Timer to Options Menu** toggle.
+- **Freeze Screen**: Optional toggle in General Settings to freeze all displays when the toolbar opens and capture directly from the frozen frame.
+- **Floating Capture Action Pill**: Optional **Show Capture Button** toggle adds a blurred floating action pill above the toolbar.
+- **Annotate Shortcut Option**: **Replace Edit Shortcut with Annotate** toggle in General Settings, automatically disabled on DMS versions without `--annotate` support.
+- **Per-Mode Memory & Audio Selector**: Remembers photo and video capture modes separately (`photoCaptureMode`, `videoCaptureMode`) and puts the audio source selector directly on the toolbar.
 - **Power Workflow**: Lightning-fast controls with `Spacebar` to trigger captures, `Ctrl+Space` to send a screenshot to the editor, and `Escape` for instant dismissal.
-- **Controller Support** <img src="https://img.shields.io/badge/BETA-0877d2?style=flat" alt="BETA" valign="middle">: Navigate, configure, and capture entirely via gamepads and controllers using native IPC events and zero external mapping software.
+- **Controller Support** <img src="https://img.shields.io/badge/BETA-0877d2?style=flat" alt="BETA" valign="middle">: Navigate, configure (including the Options menu), and capture entirely via gamepads and controllers using native `evdev` and IPC events with zero external mapping software.
 
 </div>
 
@@ -199,7 +205,7 @@ Before reporting a new issue, take a look at the [FAQ](https://github.com/JDKama
 
 ### Credits
 
-Built with ❤️ for the [Dank Material Shell](https://github.com/DankMaterialShell) community.
+Built with ❤️ for the [DMS](https://github.com/DankMaterialShell) community.
 
 <a href="https://github.com/JDKamalakar/DMS-ScreenCapture_Toolbar/graphs/contributors">
     <img src="https://contrib.rocks/image?repo=JDKamalakar/DMS-ScreenCapture_Toolbar" alt="Screen Capture Toolbar contributors" title="Screen Capture Toolbar contributors" width="100"/>
@@ -207,10 +213,10 @@ Built with ❤️ for the [Dank Material Shell](https://github.com/DankMaterialS
 
 ### Disclaimer
 
-This application is an independent utility for Dank Material Shell.
+This application is an independent utility for DMS.
 
 ### 📜 License
 
-Part of DankMaterialShell. Check the main repository for license information.
+Part of DMS. Check the main repository for license information.
 
 </div>

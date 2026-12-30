@@ -1,3 +1,12 @@
+## v3.1.4
+
+- `[fix]` Fixed video and audio recording **Stop** randomly failing due to stale `dms_recorder.state` PID races by isolating each recording with per-session state and cancel files
+- `[fix]` Added zombie-safe PID liveness checks (`/proc/<pid>/stat`), executable identity verification (`/proc/<pid>/cmdline`), and a safe `/proc` cmdline fallback replacing the self-killing `pkill -f`
+- `[fix]` Sent `SIGCONT` before `SIGINT` when stopping paused audio recordings so `ffmpeg` finalizes cleanly instead of escalating to `SIGKILL`
+- `[fix]` Guarded `dms_recorder.pid` cleanup by PID ownership, unified stop/clipboard/notification into a single sequential script, and added cancellation during startup (`sleep`, `slurp`, portal, Bluetooth switch)
+- `[fix]` Fixed portal `all`-mode `awk` to emit `STARTED` once while draining stderr, detected unexpected recorder exits (`EXITED:<code>`), only switched Bluetooth profiles when capturing mic, and re-resolved audio sources after profile switching
+- `[fix]` Improved shell path quoting (`shellPathExpr`), toast path display (`expandHomeAbsolute`), `default_input`/missing mic handling, and IPC toggle handling for pending recordings
+
 ## v3.1.2
 
 - `[feat]` Added **Freeze Screen** toggle in General Settings to freeze all displays when the toolbar opens and capture from the frozen frame
