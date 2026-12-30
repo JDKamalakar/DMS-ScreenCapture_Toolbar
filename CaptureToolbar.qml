@@ -298,6 +298,15 @@ PluginComponent {
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || "/run/user/" + (Quickshell.env("UID") || "1000")
     readonly property string recorderPidFile: runtimeDir + "/dms_recorder.pid"
     readonly property string recorderStateFile: runtimeDir + "/dms_recorder.state"
+    property string recorderSessionId: ""
+    property string activeRecorderKind: "" // "video" | "audio" | ""
+    property string activeRecorderStateFile: ""
+    property string activeRecorderCancelFile: ""
+    property string activeRecorderPath: ""
+    property bool _recorderStopRequested: false
+    property bool _recorderStartNotified: false
+    property string _polledSessionId: ""
+    property var _polledLines: []
     property bool _recorderPending: false
     property var recordingProcess: null
     property bool showRecPill: (pluginData && pluginData.showRecPill !== undefined) ? pluginData.showRecPill : true
@@ -384,11 +393,12 @@ PluginComponent {
     }
 
     function triggerRecordingMode(mode) {
-        if (root.isRecording && !root.isAudioRecording) {
-            root.stopRecording();
-            return "stopped";
-        }
-        if (root.isRecording && root.isAudioRecording) {
+        if (root.isRecording || root._recorderPending) {
+            let activeKind = root.activeRecorderKind || (root.isAudioRecording ? "audio" : "video");
+            if (activeKind === "video") {
+                root.stopRecording();
+                return "stopped";
+            }
             return "audio_recording_active";
         }
         let prevCapture = root.captureMode;
@@ -405,11 +415,12 @@ PluginComponent {
     }
 
     function triggerVoiceSource(source) {
-        if (root.isRecording && root.isAudioRecording) {
-            root.stopRecording();
-            return "stopped";
-        }
-        if (root.isRecording && !root.isAudioRecording) {
+        if (root.isRecording || root._recorderPending) {
+            let activeKind = root.activeRecorderKind || (root.isAudioRecording ? "audio" : "video");
+            if (activeKind === "audio") {
+                root.stopRecording();
+                return "stopped";
+            }
             return "video_recording_active";
         }
         let prevSource = root.audioSource;
@@ -723,33 +734,200 @@ PluginComponent {
         }
     }
 
+    function beginRecorderSession(kind, outputPath) {
+        let oldState = root.activeRecorderStateFile;
+        let oldCancel = root.activeRecorderCancelFile;
+        if (oldState !== "" || oldCancel !== "") {
+            let rmCmd = ["rm", "-f"];
+            if (oldState !== "") rmCmd.push(oldState);
+            if (oldCancel !== "") rmCmd.push(oldCancel);
+            Quickshell.execDetached(rmCmd);
+        }
+        let sessionId = Date.now() + "_" + Math.floor(Math.random() * 1000000);
+        root.recorderSessionId = sessionId;
+        root.activeRecorderKind = kind;
+        root.activeRecorderPath = outputPath;
+        root.activeRecorderStateFile = root.runtimeDir + "/dms_recorder_" + sessionId + ".state";
+        root.activeRecorderCancelFile = root.runtimeDir + "/dms_recorder_" + sessionId + ".cancel";
+        root._recorderStopRequested = false;
+        root._recorderStartNotified = false;
+        root._polledSessionId = "";
+        root._polledLines = [];
+        root.recorderPid = 0;
+        root.isAudioRecording = (kind === "audio");
+    }
+
+    function resetRecorderState(removeFiles) {
+        if (removeFiles) {
+            let oldState = root.activeRecorderStateFile;
+            let oldCancel = root.activeRecorderCancelFile;
+            if (oldState !== "" || oldCancel !== "") {
+                let rmCmd = ["rm", "-f"];
+                if (oldState !== "") rmCmd.push(oldState);
+                if (oldCancel !== "") rmCmd.push(oldCancel);
+                Quickshell.execDetached(rmCmd);
+            }
+        }
+        root._recorderPending = false;
+        root._recorderStartNotified = false;
+        root._polledSessionId = "";
+        root._polledLines = [];
+        root.isRecording = false;
+        root.isAudioRecording = false;
+        root.isPaused = false;
+        root.isMicCaptured = false;
+        root.isMicMuted = false;
+        root.recordingElapsed = 0;
+        root.recorderPid = 0;
+        root.activeRecorderKind = "";
+        root.activeRecorderPath = "";
+        root.activeRecorderStateFile = "";
+        root.activeRecorderCancelFile = "";
+        root.recorderSessionId = "";
+    }
+
+    function recorderPidHelpersShell() {
+        return "is_pid_alive() { " +
+            "local p=\"$1\" st; " +
+            "case \"$p\" in ''|*[!0-9]*) return 1 ;; esac; " +
+            "kill -0 \"$p\" 2>/dev/null || return 1; " +
+            "if [ -r \"/proc/$p/stat\" ]; then " +
+            "IFS= read -r st < \"/proc/$p/stat\" || return 1; " +
+            "st=\"${st##*) }\"; st=\"${st%% *}\"; " +
+            "case \"$st\" in Z|X) return 1 ;; esac; " +
+            "fi; " +
+            "return 0; " +
+            "}; " +
+            "is_rec_pid() { " +
+            "local p=\"$1\" expected=\"$2\" argv0 base; " +
+            "is_pid_alive \"$p\" || return 1; " +
+            "[ -r \"/proc/$p/cmdline\" ] || return 1; " +
+            "IFS= read -r -d '' argv0 < \"/proc/$p/cmdline\" || true; " +
+            "base=\"${argv0##*/}\"; " +
+            "case \"$expected\" in " +
+            "video) [ \"$base\" = \"gpu-screen-recorder\" ] || [ \"$base\" = \"gpu-screen-reco\" ] ;; " +
+            "audio) [ \"$base\" = \"ffmpeg\" ] ;; " +
+            "*) [ \"$base\" = \"gpu-screen-recorder\" ] || [ \"$base\" = \"gpu-screen-reco\" ] || [ \"$base\" = \"ffmpeg\" ] ;; " +
+            "esac; " +
+            "}; " +
+            "find_rec_by_path() { " +
+            "local expected=\"$1\" target=\"$2\" d p arg matched; " +
+            "[ -n \"$target\" ] || return 1; " +
+            "for d in /proc/[0-9]*; do " +
+            "p=\"${d#/proc/}\"; " +
+            "if [ \"$p\" = \"$$\" ] || [ \"$p\" = \"$PPID\" ]; then continue; fi; " +
+            "is_rec_pid \"$p\" \"$expected\" || continue; " +
+            "matched=0; " +
+            "while IFS= read -r -d '' arg; do " +
+            "if [ \"$arg\" = \"$target\" ]; then matched=1; break; fi; " +
+            "done < \"$d/cmdline\" 2>/dev/null; " +
+            "if [ \"$matched\" -eq 1 ]; then echo \"$p\"; return 0; fi; " +
+            "done; " +
+            "return 1; " +
+            "}; " +
+            "resolve_rec_pid() { " +
+            "local hint=\"$1\" pidf=\"$2\" expected=\"$3\" target=\"$4\" cand; " +
+            "if is_rec_pid \"$hint\" \"$expected\"; then echo \"$hint\"; return 0; fi; " +
+            "if [ -n \"$pidf\" ] && [ -f \"$pidf\" ]; then " +
+            "cand=$(tr -d '[:space:]' < \"$pidf\" 2>/dev/null); " +
+            "if is_rec_pid \"$cand\" \"$expected\"; then echo \"$cand\"; return 0; fi; " +
+            "fi; " +
+            "cand=$(find_rec_by_path \"$expected\" \"$target\" 2>/dev/null); " +
+            "if [ -n \"$cand\" ]; then echo \"$cand\"; return 0; fi; " +
+            "return 1; " +
+            "}; ";
+    }
+
     Process {
         id: recorderStateProcess
-        command: ["cat", root.recorderStateFile]
+        command: ["true"]
         stdout: SplitParser {
             onRead: data => {
+                if (root._polledSessionId !== root.recorderSessionId || root._recorderStopRequested) return;
                 let line = data.trim();
+                if (line !== "") {
+                    root._polledLines.push(line);
+                }
+            }
+        }
+        onExited: (exitCode, exitStatus) => {
+            if (root._polledSessionId !== root.recorderSessionId || root._recorderStopRequested) return;
+            if (exitCode !== 0) return;
+
+            let lines = root._polledLines;
+            root._polledLines = [];
+            if (!lines || lines.length === 0) return;
+
+            let parsedPid = 0;
+            let sawStarted = false;
+            let sawCancelled = false;
+            let hasExited = false;
+            let exitRc = 0;
+            for (let i = 0; i < lines.length; i++) {
+                let line = lines[i];
                 if (line.startsWith("PID:")) {
-                    let parsed = parseInt(line.substring(4));
-                    if (!isNaN(parsed) && parsed > 0) root.recorderPid = parsed;
-                    if (root.isRecording) root._recorderPending = false;
+                    let p = parseInt(line.substring(4));
+                    if (!isNaN(p) && p > 0) parsedPid = p;
                 } else if (line === "STARTED") {
-                    if (!root.isRecording) {
-                        root.isRecording = true;
-                        root.isPaused = false;
-                        root.recordingElapsed = 0;
-                        if (root.showNotify) {
-                            let dirMsg = root.videoCustomPath !== "" ? root.videoCustomPath : "~/Videos";
-                            Quickshell.execDetached(["dms", "ipc", "call", "toast", "infoWith", "Recording Started", "Saving to " + dirMsg, "", "screencapture"]);
-                        }
-                    }
-                    if (root.recorderPid > 0) root._recorderPending = false;
+                    sawStarted = true;
                 } else if (line === "CANCELLED") {
-                    root.isRecording = false;
+                    sawCancelled = true;
+                } else if (line.startsWith("EXITED:")) {
+                    hasExited = true;
+                    let r = parseInt(line.substring(7));
+                    exitRc = isNaN(r) ? 1 : r;
+                }
+            }
+
+            if (parsedPid > 0) {
+                root.recorderPid = parsedPid;
+            }
+
+            if (sawCancelled) {
+                root.resetRecorderState(true);
+                return;
+            }
+
+            if (hasExited) {
+                let kind = root.activeRecorderKind || (root.isAudioRecording ? "audio" : "video");
+                let isAudio = (kind === "audio");
+                let wasRec = root.isRecording;
+                let savedPath = root.expandHomeAbsolute(root.activeRecorderPath || (isAudio ? root.lastSavedAudioPath : root.lastSavedVideoPath));
+                let hadMic = root.isMicCaptured || root.isMicMuted;
+                root.appendErrorLog((isAudio ? "audio" : "video") + " recorder exited unexpectedly with rc=" + exitRc);
+                if (hadMic) {
+                    Quickshell.execDetached(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "0"]);
+                }
+                root.resetRecorderState(true);
+                if (root.showNotify) {
+                    if (exitRc !== 0) {
+                        let failTitle = isAudio ? "Audio Recording Failed" : "Recording Failed";
+                        Quickshell.execDetached(["dms", "ipc", "call", "toast", "errorWith", failTitle, "Recorder exited unexpectedly (code " + exitRc + "). Check debug log.", "", "screencapture"]);
+                    } else if (wasRec) {
+                        let stopTitle = isAudio ? "Audio Recording Stopped" : "Recording Stopped";
+                        Quickshell.execDetached(["dms", "ipc", "call", "toast", "infoWith", stopTitle, "Saved to " + savedPath, "", "screencapture"]);
+                    }
+                }
+                return;
+            }
+
+            if (sawStarted) {
+                if (!root.isRecording) {
+                    root.isRecording = true;
                     root.isPaused = false;
-                    root.isMicCaptured = false;
-                    root.isMicMuted = false;
+                    root.isAudioRecording = (root.activeRecorderKind === "audio");
                     root.recordingElapsed = 0;
+                    if (root.showNotify && !root._recorderStartNotified) {
+                        root._recorderStartNotified = true;
+                        let isAudio = (root.activeRecorderKind === "audio");
+                        let dirMsg = isAudio
+                            ? (root.audioCustomPath !== "" ? root.audioCustomPath : "~/Music")
+                            : (root.videoCustomPath !== "" ? root.videoCustomPath : "~/Videos");
+                        let startTitle = isAudio ? "Audio Recording Started" : "Recording Started";
+                        Quickshell.execDetached(["dms", "ipc", "call", "toast", "infoWith", startTitle, "Saving to " + dirMsg, "", "screencapture"]);
+                    }
+                }
+                if (root.recorderPid > 0) {
                     root._recorderPending = false;
                 }
             }
@@ -758,11 +936,14 @@ PluginComponent {
 
     Timer {
         id: recorderStateTimer
-        interval: 200
+        interval: root._recorderPending ? 200 : 500
         repeat: true
-        running: root._recorderPending
+        running: (root._recorderPending || root.isRecording) && root.activeRecorderStateFile !== "" && !root._recorderStopRequested
         onTriggered: {
-            if (!recorderStateProcess.running) {
+            if (!recorderStateProcess.running && root.activeRecorderStateFile !== "" && root.recorderSessionId !== "") {
+                root._polledSessionId = root.recorderSessionId;
+                root._polledLines = [];
+                recorderStateProcess.command = ["cat", root.activeRecorderStateFile];
                 recorderStateProcess.running = true;
             }
         }
@@ -873,6 +1054,25 @@ PluginComponent {
 
     function expandHome(path) {
         return String(path).replace(/^~/, "$HOME");
+    }
+
+    function expandHomeAbsolute(path) {
+        let home = Quickshell.env("HOME") || "";
+        let s = String(path);
+        if (home !== "") {
+            if (s === "~" || s === "$HOME") return home;
+            if (s.startsWith("~/")) return home + s.substring(1);
+            if (s.startsWith("$HOME/")) return home + s.substring(5);
+        }
+        return s;
+    }
+
+    function shellPathExpr(path) {
+        let s = String(path);
+        if (s === "~" || s === "$HOME") return "\"$HOME\"";
+        if (s.startsWith("~/")) return "\"$HOME/\"" + root.shellQuote(s.substring(2));
+        if (s.startsWith("$HOME/")) return "\"$HOME/\"" + root.shellQuote(s.substring(6));
+        return root.shellQuote(s);
     }
 
     function effectivePipeCommand() {
@@ -1275,35 +1475,65 @@ PluginComponent {
     }
 
     function startVideoRecording() {
+        if (root.isRecording || root._recorderPending) return;
+        let parsedFilename = root.videoFilename !== "" ? root.parseDateTemplate(root.videoFilename) : "";
+        if (parsedFilename !== "" && parsedFilename.indexOf(".") === -1) parsedFilename += "." + root.videoFormat;
+        let filename = parsedFilename !== "" ? parsedFilename : "recording_" + root.filenameTimestamp() + "." + root.videoFormat;
+        let dirRaw = root.videoDir();
+        let dir = root.expandHome(dirRaw);
+        let dirExpr = root.shellPathExpr(dirRaw);
+        let path = dir + "/" + filename;
+        let pathExpr = root.shellPathExpr(path);
+
+        root.beginRecorderSession("video", path);
         root.isMicCaptured = root.recordMic;
         root.isMicMuted = false;
         if (root.recordMic) {
             Quickshell.execDetached(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "0"]);
         }
-        let parsedFilename = root.videoFilename !== "" ? root.parseDateTemplate(root.videoFilename) : "";
-        if (parsedFilename !== "" && parsedFilename.indexOf(".") === -1) parsedFilename += "." + root.videoFormat;
-        let filename = parsedFilename !== "" ? parsedFilename : "recording_" + root.filenameTimestamp() + "." + root.videoFormat;
-        let dir = root.expandHome(root.videoDir());
-        let path = dir + "/" + filename;
+
+        let stateFileQ = root.shellQuote(root.activeRecorderStateFile);
+        let cancelFileQ = root.shellQuote(root.activeRecorderCancelFile);
+        let pidFileQ = root.shellQuote(root.recorderPidFile);
+        let traceLogQ = root.shellQuote("/tmp/screenCaptureToolbar_rec_trace.log");
 
         let prepends = [];
+        prepends.push("TRACE_LOG=" + traceLogQ);
+        prepends.push("STATE_FILE=" + stateFileQ);
+        prepends.push("CANCEL_FILE=" + cancelFileQ);
+        prepends.push("PID_FILE=" + pidFileQ);
+        prepends.push("OUT_PATH=" + pathExpr);
+        prepends.push("OUT_DIR=" + dirExpr);
+        prepends.push(": > \"$STATE_FILE\"");
+        prepends.push("rm_pid_if_owned() { if [ -n \"$1\" ] && [ -f \"$PID_FILE\" ] && [ \"$(tr -d '[:space:]' < \"$PID_FILE\" 2>/dev/null)\" = \"$1\" ]; then rm -f \"$PID_FILE\"; fi; }");
+        prepends.push("cancel_rec() { echo \"[$(date '+%F %T')] REC_CANCELLED\" >> \"$TRACE_LOG\"; echo \"CANCELLED\" >> \"$STATE_FILE\"; }");
+        prepends.push("start_rec() { echo \"[$(date '+%F %T')] REC_STARTED\" >> \"$TRACE_LOG\"; echo \"STARTED\" >> \"$STATE_FILE\"; }");
+        prepends.push("check_cancel() { if [ -f \"$CANCEL_FILE\" ]; then cancel_rec; exit 0; fi; }");
+        prepends.push("if ! command -v gpu-screen-recorder >/dev/null 2>&1; then " +
+            "echo \"[$(date '+%F %T')] missing gpu-screen-recorder\" >> \"$TRACE_LOG\"; " +
+            "if command -v dms >/dev/null 2>&1; then dms ipc call toast errorWith 'Screen Recorder Missing' 'Install gpu-screen-recorder to record video.' '' 'screencapture' 2>/dev/null; " +
+            "elif command -v notify-send >/dev/null 2>&1; then notify-send 'Screen Recorder Missing' 'Install gpu-screen-recorder to record video.' 2>/dev/null; fi; " +
+            "cancel_rec; exit 127; fi");
         prepends.push("[ -z \"$XDG_RUNTIME_DIR\" ] && export XDG_RUNTIME_DIR=/run/user/$(id -u)");
         prepends.push("if [ -z \"$WAYLAND_DISPLAY\" ]; then W_SOCKET=$(ls /run/user/$(id -u)/wayland-[0-9]* 2>/dev/null | head -n 1); [ -n \"$W_SOCKET\" ] && export WAYLAND_DISPLAY=$(basename \"$W_SOCKET\"); fi");
-        prepends.push("export NIRI_SOCKET=$(ls /run/user/$(id -u)/niri*.sock 2>/dev/null | head -n 1)");
+        prepends.push("NIRI_SOCK=$(ls /run/user/$(id -u)/niri*.sock 2>/dev/null | head -n 1); [ -n \"$NIRI_SOCK\" ] && export NIRI_SOCKET=\"$NIRI_SOCK\"");
         if (root.recordAudio) {
             prepends.push("SINK=$(pactl get-default-sink 2>/dev/null); if [ -n \"$SINK\" ]; then SYSTEM_AUDIO=\"$SINK.monitor\"; else SYSTEM_AUDIO=\"default_output\"; fi");
         }
         if (root.recordMic) {
             prepends.push("MIC_AUDIO=$(pactl get-default-source 2>/dev/null); if [ -z \"$MIC_AUDIO\" ]; then MIC_AUDIO=\"default_input\"; fi");
         }
-        prepends.push("MONITOR=\"\"; if command -v niri >/dev/null 2>&1; then MONITOR=$(niri msg -j focused-output 2>/dev/null | jq -r '.name'); elif command -v hyprctl >/dev/null 2>&1; then MONITOR=$(hyprctl monitors -j 2>/dev/null | jq -r '.[] | select(.focused) | .name'); fi; if [ -z \"$MONITOR\" ] || [ \"$MONITOR\" = \"null\" ]; then MONITOR=\"portal\"; fi");
+        prepends.push("MONITOR=\"\"; " +
+            "if [ -n \"$NIRI_SOCKET\" ] && command -v niri >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then MONITOR=$(niri msg -j focused-output 2>/dev/null | jq -r '.name // empty'); fi; " +
+            "if { [ -z \"$MONITOR\" ] || [ \"$MONITOR\" = \"null\" ]; } && command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then MONITOR=$(hyprctl monitors -j 2>/dev/null | jq -r '.[] | select(.focused) | .name' | head -n 1); fi; " +
+            "if [ -z \"$MONITOR\" ] || [ \"$MONITOR\" = \"null\" ]; then MONITOR=\"portal\"; fi");
 
-        let gsrSuffix = " -c " + root.videoFormat;
+        let gsrSuffix = " -c " + root.shellQuote(root.videoFormat);
         if (root.videoQuality !== "" && root.videoQuality !== "default")
-            gsrSuffix += " -q " + root.videoQuality;
+            gsrSuffix += " -q " + root.shellQuote(root.videoQuality);
 
-        gsrSuffix += " -f " + root.videoFPS;
-        gsrSuffix += " -ac " + root.audioCodec;
+        gsrSuffix += " -f " + root.shellQuote(root.videoFPS);
+        gsrSuffix += " -ac " + root.shellQuote(root.audioCodec);
 
         let audioArgs = [];
         if (root.recordAudio) audioArgs.push("$SYSTEM_AUDIO");
@@ -1313,66 +1543,78 @@ PluginComponent {
         }
 
         gsrSuffix += root.showPointer ? " -cursor yes" : " -cursor no";
-        gsrSuffix += " -o \"" + path + "\"";
+        gsrSuffix += " -o \"$OUT_PATH\"";
         if (root.videoCodec !== "auto")
-            gsrSuffix += " -k " + root.videoCodec;
+            gsrSuffix += " -k " + root.shellQuote(root.videoCodec);
+
+        let waitAndFinish =
+            "echo \"[$(date '+%F %T')] gsr REC_PID=$REC_PID out=$OUT_PATH\" >> \"$TRACE_LOG\"; " +
+            "echo \"$REC_PID\" > \"$PID_FILE\"; echo \"PID:$REC_PID\" >> \"$STATE_FILE\"; " +
+            "if [ -f \"$CANCEL_FILE\" ]; then kill -SIGINT \"$REC_PID\" 2>/dev/null || true; fi; " +
+            "wait \"$REC_PID\"; GSR_RC=$?; " +
+            "echo \"[$(date '+%F %T')] gsr exited rc=$GSR_RC pid=$REC_PID\" >> \"$TRACE_LOG\"; " +
+            "rm_pid_if_owned \"$REC_PID\"; " +
+            "if [ -f \"$CANCEL_FILE\" ]; then cancel_rec; else echo \"EXITED:$GSR_RC\" >> \"$STATE_FILE\"; fi";
 
         let prelude = prepends.join("; ");
-        let stateFileQ = root.shellQuote(root.recorderStateFile);
-        let pidFileQ = root.shellQuote(root.recorderPidFile);
-        let notifyStartPid = "echo \"PID:$REC_PID\" >> " + stateFileQ + "; ";
         let scriptBody = "";
         if (root.captureMode === "interactive") {
             // Portal alone is unreliable on niri / some Wayland compositors; use slurp + -w region when available.
             scriptBody =
-                "TRACE_LOG=\"/tmp/screenCaptureToolbar_rec_trace.log\"; " +
-                ": > " + stateFileQ + "; " +
+                "check_cancel; " +
                 "echo \"[$(date '+%F %T')] interactive start\" >> \"$TRACE_LOG\"; " +
-                "cancel_rec() { echo \"[$(date '+%F %T')] REC_CANCELLED\" >> \"$TRACE_LOG\"; echo \"CANCELLED\" >> " + stateFileQ + "; }; " +
-                "start_rec() { echo \"[$(date '+%F %T')] REC_STARTED\" >> \"$TRACE_LOG\"; echo \"STARTED\" >> " + stateFileQ + "; }; " +
-                "mkdir -p \"" + dir + "\"; " +
+                "mkdir -p \"$OUT_DIR\"; " +
                 "if command -v slurp >/dev/null 2>&1; then " +
-                "REGION=$(slurp -f '%wx%h+%x+%y' </dev/null 2>>\"$TRACE_LOG\") || { echo \"[$(date '+%F %T')] slurp failed ($?)\" >> \"$TRACE_LOG\"; cancel_rec; exit 1; }; " +
-                "REGION=$(printf '%s' \"$REGION\" | tr -d '[:space:]'); " +
+                "TMP_REGION=$(mktemp \"${XDG_RUNTIME_DIR:-/tmp}/dms_slurp.XXXXXX\"); " +
+                "slurp -f '%wx%h+%x+%y' </dev/null >\"$TMP_REGION\" 2>>\"$TRACE_LOG\" & SLURP_PID=$!; " +
+                "echo \"SLURP_PID:$SLURP_PID\" >> \"$STATE_FILE\"; " +
+                "wait \"$SLURP_PID\"; SLURP_RC=$?; " +
+                "REGION=$(tr -d '[:space:]' < \"$TMP_REGION\" 2>/dev/null); rm -f \"$TMP_REGION\"; " +
+                "check_cancel; " +
+                "if [ \"$SLURP_RC\" -ne 0 ] || [ -z \"$REGION\" ]; then echo \"[$(date '+%F %T')] slurp failed ($SLURP_RC)\" >> \"$TRACE_LOG\"; cancel_rec; exit 1; fi; " +
                 "echo \"[$(date '+%F %T')] slurp REGION='$REGION'\" >> \"$TRACE_LOG\"; " +
-                "[ -z \"$REGION\" ] && { cancel_rec; exit 1; }; " +
                 "start_rec; gpu-screen-recorder -w \"$REGION\"" + gsrSuffix + " </dev/null 2>>\"$TRACE_LOG\" & REC_PID=$!; " +
-                "echo \"[$(date '+%F %T')] gsr REC_PID=$REC_PID\" >> \"$TRACE_LOG\"; " +
-                "echo \"$REC_PID\" > " + pidFileQ + "; " + notifyStartPid + "wait $REC_PID; GSR_RC=$?; echo \"[$(date '+%F %T')] gsr exited rc=$GSR_RC\" >> \"$TRACE_LOG\"; rm -f " + pidFileQ + "; " +
+                waitAndFinish + "; " +
                 "else " +
-                "start_rec; gpu-screen-recorder -w portal" + gsrSuffix + " </dev/null 2>>\"$TRACE_LOG\" & REC_PID=$!; " +
-                "echo \"$REC_PID\" > " + pidFileQ + "; " + notifyStartPid + "wait $REC_PID; rm -f " + pidFileQ + "; " +
+                "check_cancel; start_rec; gpu-screen-recorder -w portal" + gsrSuffix + " </dev/null 2>>\"$TRACE_LOG\" & REC_PID=$!; " +
+                waitAndFinish + "; " +
                 "fi";
         } else if (root.captureMode === "all") {
-            scriptBody = "TRACE_LOG=\"/tmp/screenCaptureToolbar_rec_trace.log\"; : > " + stateFileQ + "; mkdir -p \"" + dir + "\"; " +
+            scriptBody =
+                "check_cancel; mkdir -p \"$OUT_DIR\"; " +
                 "HAS_PORTAL=\"\"; " +
                 "if command -v dbus-send >/dev/null 2>&1; then " +
                 "dbus-send --dest=org.freedesktop.portal.Desktop --print-reply /org/freedesktop/portal/desktop org.freedesktop.DBus.Introspectable.Introspect 2>/dev/null | grep -q \"org.freedesktop.portal.ScreenCast\" && HAS_PORTAL=\"1\"; " +
                 "elif command -v busctl >/dev/null 2>&1; then " +
                 "busctl introspect org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop 2>/dev/null | grep -q \"org.freedesktop.portal.ScreenCast\" && HAS_PORTAL=\"1\"; " +
                 "fi; " +
+                "check_cancel; " +
                 "if [ -n \"$HAS_PORTAL\" ] && { [ \"$XDG_SESSION_TYPE\" = \"wayland\" ] || [ -n \"$WAYLAND_DISPLAY\" ]; }; then " +
-                "gpu-screen-recorder -w portal" + gsrSuffix + " </dev/null 2> >(tee -a \"$TRACE_LOG\" | awk '/update fps:/{print \"STARTED\"; fflush()}' >> " + stateFileQ + ") & REC_PID=$!; " +
+                "gpu-screen-recorder -w portal" + gsrSuffix + " </dev/null 2> >(tee -a \"$TRACE_LOG\" | awk '!s && /update fps:/{print \"STARTED\"; fflush(); s=1}' >> \"$STATE_FILE\") & REC_PID=$!; " +
                 "elif [ \"$XDG_SESSION_TYPE\" = \"wayland\" ] || [ -n \"$WAYLAND_DISPLAY\" ]; then " +
-                "echo \"STARTED\" >> " + stateFileQ + "; " +
+                "start_rec; " +
                 "if command -v dms >/dev/null 2>&1; then dms ipc call toast warnWith 'Multi-Monitor Recording' 'Recording focused screen. Install a desktop portal (e.g. xdg-desktop-portal-niri) to record all screens on Wayland.' '' 'screencapture' 2>/dev/null; elif command -v notify-send >/dev/null 2>&1; then notify-send 'Multi-Monitor Recording' 'Recording focused screen. Install a desktop portal (e.g. xdg-desktop-portal-niri) to record all screens on Wayland.' -t 5000; fi; " +
                 "gpu-screen-recorder -w \"$MONITOR\"" + gsrSuffix + " </dev/null 2>>\"$TRACE_LOG\" & REC_PID=$!; " +
                 "else " +
-                "echo \"STARTED\" >> " + stateFileQ + "; " +
+                "start_rec; " +
                 "gpu-screen-recorder -w screen" + gsrSuffix + " </dev/null 2>>\"$TRACE_LOG\" & REC_PID=$!; " +
                 "fi; " +
-                "echo \"$REC_PID\" > " + pidFileQ + "; " + notifyStartPid + "wait $REC_PID; rm -f " + pidFileQ + "; ";
+                waitAndFinish + "; ";
         } else if (root.captureMode === "monitor") {
-            let mon = (root.videoMonitor !== "Focused" && root.videoMonitor !== "default") ? root.videoMonitor : "\"$MONITOR\"";
-            scriptBody = ": > " + stateFileQ + "; mkdir -p \"" + dir + "\"; gpu-screen-recorder -w " + mon + gsrSuffix + " </dev/null 2>>/tmp/screenCaptureToolbar_rec_trace.log & REC_PID=$!; " +
-                "echo \"$REC_PID\" > " + pidFileQ + "; " + notifyStartPid + "wait $REC_PID; rm -f " + pidFileQ + "; ";
+            let mon = (root.videoMonitor !== "Focused" && root.videoMonitor !== "default") ? root.shellQuote(root.videoMonitor) : "\"$MONITOR\"";
+            scriptBody =
+                "check_cancel; mkdir -p \"$OUT_DIR\"; start_rec; " +
+                "gpu-screen-recorder -w " + mon + gsrSuffix + " </dev/null 2>>\"$TRACE_LOG\" & REC_PID=$!; " +
+                waitAndFinish + "; ";
         } else {
-            scriptBody = ": > " + stateFileQ + "; mkdir -p \"" + dir + "\"; gpu-screen-recorder -w \"$MONITOR\"" + gsrSuffix + " </dev/null 2>>/tmp/screenCaptureToolbar_rec_trace.log & REC_PID=$!; " +
-                "echo \"$REC_PID\" > " + pidFileQ + "; " + notifyStartPid + "wait $REC_PID; rm -f " + pidFileQ + "; ";
+            scriptBody =
+                "check_cancel; mkdir -p \"$OUT_DIR\"; start_rec; " +
+                "gpu-screen-recorder -w \"$MONITOR\"" + gsrSuffix + " </dev/null 2>>\"$TRACE_LOG\" & REC_PID=$!; " +
+                waitAndFinish + "; ";
         }
 
         let wasOpen = overlay.visible;
-        let finalCmd = (wasOpen ? "sleep 0.25; " : "") + (prelude !== "" ? prelude + "; " + scriptBody : scriptBody);
+        let finalCmd = prelude + "; " + (wasOpen ? "sleep 0.25; check_cancel; " : "") + scriptBody;
 
         let deferRecordingUi = (root.captureMode === "interactive" || root.captureMode === "all");
         if (!deferRecordingUi) {
@@ -1380,8 +1622,8 @@ PluginComponent {
             root.isPaused = false;
             root.isAudioRecording = false;
             root.recordingElapsed = 0;
+            root._recorderStartNotified = true;
         }
-        root.recorderPid = 0;
         root._recorderPending = true;
         root.lastSavedVideoPath = path;
         root.lastDebugMode = "recording:" + root.captureMode;
@@ -1391,78 +1633,140 @@ PluginComponent {
         Quickshell.execDetached(["bash", "-c", finalCmd]);
 
         if (root.showNotify && !deferRecordingUi) {
-            Quickshell.execDetached(["dms", "ipc", "call", "toast", "infoWith", "Recording Started", "Saving to " + dir, "", "screencapture"]);
+            Quickshell.execDetached(["dms", "ipc", "call", "toast", "infoWith", "Recording Started", "Saving to " + root.expandHomeAbsolute(dirRaw), "", "screencapture"]);
         }
     }
 
     function startAudioRecording() {
+        if (root.isRecording || root._recorderPending) return;
         let parsedFilename = root.audioFilename !== "" ? root.parseDateTemplate(root.audioFilename) : "";
         if (parsedFilename !== "" && parsedFilename.indexOf(".") === -1) parsedFilename += "." + root.audioFormat;
         let filename = parsedFilename !== "" ? parsedFilename : "audio_" + root.filenameTimestamp() + "." + root.audioFormat;
-        let dir = root.expandHome(root.audioDir());
+        let dirRaw = root.audioDir();
+        let dir = root.expandHome(dirRaw);
+        let dirExpr = root.shellPathExpr(dirRaw);
         let path = dir + "/" + filename;
+        let pathExpr = root.shellPathExpr(path);
+
+        let sourceMode = root.audioSource;
+        let useMic = (sourceMode === "mic" || sourceMode === "both");
+        let useSystem = (sourceMode === "system" || sourceMode === "both");
+
+        root.beginRecorderSession("audio", path);
+
+        let stateFileQ = root.shellQuote(root.activeRecorderStateFile);
+        let cancelFileQ = root.shellQuote(root.activeRecorderCancelFile);
+        let pidFileQ = root.shellQuote(root.recorderPidFile);
+        let traceLogQ = root.shellQuote("/tmp/screenCaptureToolbar_rec_trace.log");
+        let configuredMic = (root.videoMic && root.videoMic !== "default" && root.videoMic !== "default_input") ? root.videoMic : "";
 
         let prepends = [];
-        prepends.push("SINK=$(pactl get-default-sink 2>/dev/null); if [ -n \"$SINK\" ]; then SYSTEM_AUDIO=\"$SINK.monitor\"; else SYSTEM_AUDIO=\"@DEFAULT_SINK@.monitor\"; fi");
-        let mic = root.videoMic && root.videoMic !== "default" ? root.videoMic : "$(pactl get-default-source 2>/dev/null)";
-        prepends.push("MIC_AUDIO=\"" + mic + "\"; if [ -z \"$MIC_AUDIO\" ]; then MIC_AUDIO=\"@DEFAULT_SOURCE@\"; fi");
-        // Bluetooth headset check: if recording mic and card is in a2dp profile without input stream, switch to headset-head-unit and restore on exit
-        prepends.push("BT_CARD=\"\"; OLD_BT_PROFILE=\"\"; " +
-                      "if [ -n \"$MIC_AUDIO\" ]; then " +
-                      "BT_CARD=$(pactl list sources 2>/dev/null | awk -v mic=\"$MIC_AUDIO\" '$1 == \"Name:\" { cur = $2 } cur == mic && /device\\.name =/ { gsub(/\"/, \"\", $3); print $3; exit }'); " +
-                      "if [ -n \"$BT_CARD\" ]; then " +
-                      "CUR_P=$(pactl list cards 2>/dev/null | awk -v card=\"$BT_CARD\" '$1 == \"Name:\" { cur = $2 } cur == card && /Active Profile:/ { print $3; exit }'); " +
-                      "if echo \"$CUR_P\" | grep -q \"a2dp\"; then " +
-                      "OLD_BT_PROFILE=\"$CUR_P\"; pactl set-card-profile \"$BT_CARD\" headset-head-unit 2>/dev/null; sleep 0.5; " +
-                      "fi; fi; fi");
+        prepends.push("TRACE_LOG=" + traceLogQ);
+        prepends.push("STATE_FILE=" + stateFileQ);
+        prepends.push("CANCEL_FILE=" + cancelFileQ);
+        prepends.push("PID_FILE=" + pidFileQ);
+        prepends.push("OUT_PATH=" + pathExpr);
+        prepends.push("OUT_DIR=" + dirExpr);
+        prepends.push("REC_PID=\"\"");
+        prepends.push("BT_CARD=\"\"; OLD_BT_PROFILE=\"\"; CLEANED=0");
+        prepends.push(": > \"$STATE_FILE\"");
+        prepends.push("rm_pid_if_owned() { if [ -n \"$1\" ] && [ -f \"$PID_FILE\" ] && [ \"$(tr -d '[:space:]' < \"$PID_FILE\" 2>/dev/null)\" = \"$1\" ]; then rm -f \"$PID_FILE\"; fi; }");
+        prepends.push("cleanup() { [ \"$CLEANED\" -eq 1 ] && return; CLEANED=1; " +
+            "[ -n \"$OLD_BT_PROFILE\" ] && [ -n \"$BT_CARD\" ] && pactl set-card-profile \"$BT_CARD\" \"$OLD_BT_PROFILE\" 2>/dev/null || true; " +
+            "rm_pid_if_owned \"$REC_PID\"; }");
+        prepends.push("trap cleanup EXIT");
+        prepends.push("cancel_rec() { echo \"[$(date '+%F %T')] AUDIO_CANCELLED\" >> \"$TRACE_LOG\"; echo \"CANCELLED\" >> \"$STATE_FILE\"; }");
+        prepends.push("check_cancel() { if [ -f \"$CANCEL_FILE\" ]; then cancel_rec; exit 0; fi; }");
+        prepends.push("if ! command -v ffmpeg >/dev/null 2>&1; then " +
+            "echo \"[$(date '+%F %T')] missing ffmpeg\" >> \"$TRACE_LOG\"; " +
+            "if command -v dms >/dev/null 2>&1; then dms ipc call toast errorWith 'Audio Recorder Missing' 'Install ffmpeg to record audio.' '' 'screencapture' 2>/dev/null; " +
+            "elif command -v notify-send >/dev/null 2>&1; then notify-send 'Audio Recorder Missing' 'Install ffmpeg to record audio.' 2>/dev/null; fi; " +
+            "cancel_rec; exit 127; fi");
 
-        let prelude = prepends.join("; ");
-        let cmd = "mkdir -p \"" + dir + "\"; ";
-        if (prelude !== "") cmd += prelude + "; ";
+        if (useMic) {
+            prepends.push("CONFIG_MIC=" + root.shellQuote(configuredMic));
+            prepends.push("resolve_mic() { " +
+                "local m=\"$CONFIG_MIC\"; " +
+                "if [ -n \"$m\" ] && ! pactl list short sources 2>/dev/null | awk '{print $2}' | grep -Fxq \"$m\"; then " +
+                "echo \"[$(date '+%F %T')] configured mic '$m' not found, falling back to default\" >> \"$TRACE_LOG\"; m=\"\"; fi; " +
+                "if [ -z \"$m\" ]; then m=$(pactl get-default-source 2>/dev/null); fi; " +
+                "if [ -z \"$m\" ]; then m=\"default\"; fi; " +
+                "MIC_AUDIO=\"$m\"; }");
+            prepends.push("resolve_mic");
+            // Bluetooth headset check: only when capturing mic, switch card from a2dp to headset-head-unit and restore on exit
+            prepends.push("if [ -n \"$MIC_AUDIO\" ] && [ \"$MIC_AUDIO\" != \"default\" ]; then " +
+                "BT_CARD=$(pactl list sources 2>/dev/null | awk -v mic=\"$MIC_AUDIO\" '$1 == \"Name:\" { cur = $2 } cur == mic && /device\\.name =/ { gsub(/\"/, \"\", $3); print $3; exit }'); " +
+                "if [ -n \"$BT_CARD\" ]; then " +
+                "CUR_P=$(pactl list cards 2>/dev/null | awk -v card=\"$BT_CARD\" '$1 == \"Name:\" { cur = $2 } cur == card && /Active Profile:/ { print $3; exit }'); " +
+                "if echo \"$CUR_P\" | grep -q \"a2dp\"; then " +
+                "OLD_BT_PROFILE=\"$CUR_P\"; echo \"[$(date '+%F %T')] switching BT card $BT_CARD from $CUR_P to headset-head-unit\" >> \"$TRACE_LOG\"; " +
+                "pactl set-card-profile \"$BT_CARD\" headset-head-unit 2>/dev/null || true; " +
+                "for i in 1 2 3 4 5 6 7 8 9 10; do " +
+                "sleep 0.2; " +
+                "if [ -f \"$CANCEL_FILE\" ]; then cancel_rec; exit 0; fi; " +
+                "resolve_mic; " +
+                "if pactl list short sources 2>/dev/null | awk '{print $2}' | grep -Fxq \"$MIC_AUDIO\"; then break; fi; " +
+                "done; " +
+                "fi; fi; fi");
+            prepends.push("resolve_mic");
+        }
+
+        if (useSystem) {
+            prepends.push("SINK=$(pactl get-default-sink 2>/dev/null); " +
+                "if [ -n \"$SINK\" ]; then SYSTEM_AUDIO=\"$SINK.monitor\"; " +
+                "else SYSTEM_AUDIO=$(pactl list short sources 2>/dev/null | awk '$2 ~ /\\.monitor$/ { print $2; exit }'); fi; " +
+                "if [ -z \"$SYSTEM_AUDIO\" ]; then SYSTEM_AUDIO=\"@DEFAULT_SINK@.monitor\"; fi");
+        }
 
         // Build command based on format
         let fmt = root.audioFormat;
         let bitrate = root.audioBitrate || "192k";
+        let bitrateQ = root.shellQuote(bitrate);
 
         let ffmpegArgs = "ffmpeg -y ";
-        let sourceMode = root.audioSource;
         if (sourceMode === "system") {
-            ffmpegArgs += "-f pulse -i \"$SYSTEM_AUDIO\" ";
+            ffmpegArgs += "-thread_queue_size 1024 -f pulse -i \"$SYSTEM_AUDIO\" ";
         } else if (sourceMode === "mic") {
-            ffmpegArgs += "-f pulse -i \"$MIC_AUDIO\" ";
+            ffmpegArgs += "-thread_queue_size 1024 -f pulse -i \"$MIC_AUDIO\" ";
         } else {
             // "both"
-            ffmpegArgs += "-f pulse -i \"$MIC_AUDIO\" -f pulse -i \"$SYSTEM_AUDIO\" -filter_complex \"amix=inputs=2\" ";
+            ffmpegArgs += "-thread_queue_size 1024 -f pulse -i \"$MIC_AUDIO\" -thread_queue_size 1024 -f pulse -i \"$SYSTEM_AUDIO\" -filter_complex \"amix=inputs=2:duration=longest\" ";
         }
 
         if (fmt === "opus" || fmt === "ogg") {
             let acodec = fmt === "opus" ? "libopus" : "libvorbis";
-            ffmpegArgs += "-c:a " + acodec + " -b:a " + bitrate + " \"" + path + "\"";
+            ffmpegArgs += "-c:a " + acodec + " -b:a " + bitrateQ + " \"$OUT_PATH\"";
         } else if (fmt === "flac") {
-            ffmpegArgs += "-c:a flac \"" + path + "\"";
+            ffmpegArgs += "-c:a flac \"$OUT_PATH\"";
         } else if (fmt === "wav") {
-            ffmpegArgs += "-c:a pcm_s16le \"" + path + "\"";
+            ffmpegArgs += "-c:a pcm_s16le \"$OUT_PATH\"";
         } else if (fmt === "m4a") {
-            ffmpegArgs += "-c:a aac -b:a " + bitrate + " \"" + path + "\"";
+            ffmpegArgs += "-c:a aac -b:a " + bitrateQ + " \"$OUT_PATH\"";
         } else {
             // Default mp3
-            ffmpegArgs += "-c:a libmp3lame -b:a " + bitrate + " \"" + path + "\"";
+            ffmpegArgs += "-c:a libmp3lame -b:a " + bitrateQ + " \"$OUT_PATH\"";
         }
 
-        cmd += "cleanup() { [ -n \"$OLD_BT_PROFILE\" ] && [ -n \"$BT_CARD\" ] && pactl set-card-profile \"$BT_CARD\" \"$OLD_BT_PROFILE\" 2>/dev/null; rm -f " + root.shellQuote(root.recorderPidFile) + "; }; " +
-               "trap cleanup EXIT INT TERM; " +
-               ": > " + root.shellQuote(root.recorderStateFile) + "; " +
-               ffmpegArgs + " </dev/null 2>>/tmp/screenCaptureToolbar_rec_trace.log & REC_PID=$!; echo \"$REC_PID\" > " + root.shellQuote(root.recorderPidFile) + "; " +
-               "echo \"PID:$REC_PID\" >> " + root.shellQuote(root.recorderStateFile) + "; " +
-               "wait $REC_PID; cleanup;";
+        let cmd = prepends.join("; ") + "; " +
+            "check_cancel; mkdir -p \"$OUT_DIR\"; " +
+            "echo \"[$(date '+%F %T')] audio start mode=" + root.shellQuote(sourceMode) + " fmt=" + root.shellQuote(fmt) + " out=$OUT_PATH\" >> \"$TRACE_LOG\"; " +
+            "echo \"STARTED\" >> \"$STATE_FILE\"; " +
+            ffmpegArgs + " </dev/null 2>>\"$TRACE_LOG\" & REC_PID=$!; " +
+            "echo \"[$(date '+%F %T')] ffmpeg REC_PID=$REC_PID\" >> \"$TRACE_LOG\"; " +
+            "echo \"$REC_PID\" > \"$PID_FILE\"; echo \"PID:$REC_PID\" >> \"$STATE_FILE\"; " +
+            "if [ -f \"$CANCEL_FILE\" ]; then kill -SIGINT \"$REC_PID\" 2>/dev/null || true; fi; " +
+            "wait \"$REC_PID\"; FF_RC=$?; " +
+            "echo \"[$(date '+%F %T')] ffmpeg exited rc=$FF_RC pid=$REC_PID\" >> \"$TRACE_LOG\"; " +
+            "rm_pid_if_owned \"$REC_PID\"; " +
+            "if [ -f \"$CANCEL_FILE\" ]; then cancel_rec; else echo \"EXITED:$FF_RC\" >> \"$STATE_FILE\"; fi";
 
         root.isRecording = true;
         root.isAudioRecording = true;
         root.isPaused = false;
-        root.isMicCaptured = (root.audioSource === "mic" || root.audioSource === "both");
+        root.isMicCaptured = useMic;
         root.isMicMuted = false;
         root.recordingElapsed = 0;
-        root.recorderPid = 0;
+        root._recorderStartNotified = true;
         root._recorderPending = true;
         root.lastSavedAudioPath = path;
         root.lastDebugMode = "audio:" + root.audioSource;
@@ -1472,76 +1776,128 @@ PluginComponent {
         Quickshell.execDetached(["bash", "-c", cmd]);
 
         if (root.showNotify) {
-            Quickshell.execDetached(["dms", "ipc", "call", "toast", "infoWith", "Audio Recording Started", "Saving to " + dir, "", "screencapture"]);
+            Quickshell.execDetached(["dms", "ipc", "call", "toast", "infoWith", "Audio Recording Started", "Saving to " + root.expandHomeAbsolute(dirRaw), "", "screencapture"]);
         }
     }
 
     function stopRecording() {
         let pid = root.recorderPid;
         let pidFile = root.recorderPidFile;
-        let savedPath = root.isAudioRecording ? root.lastSavedAudioPath : root.lastSavedVideoPath;
-        let isAudio = root.isAudioRecording;
+        let stateFile = root.activeRecorderStateFile;
+        let cancelFile = root.activeRecorderCancelFile;
+        let kind = root.activeRecorderKind || (root.isAudioRecording ? "audio" : "video");
+        let isAudio = (kind === "audio");
+        let savedPath = root.activeRecorderPath || (isAudio ? root.lastSavedAudioPath : root.lastSavedVideoPath);
+        let wasRecording = root.isRecording;
+        let hadMic = root.isMicCaptured || root.isMicMuted;
+        let shouldCopyFile = !isAudio && root.copyVideoFile;
+        let shouldCopyPath = root.copyPathOnCapture;
+        let showNotify = root.showNotify;
 
-        let stopCmd = "TARGET_PID=" + (pid > 0 ? pid : "\"\"");
-        stopCmd += "; if [ -z \"$TARGET_PID\" ] && [ -f " + root.shellQuote(pidFile) + " ]; then TARGET_PID=$(cat " + root.shellQuote(pidFile) + " 2>/dev/null); fi";
-        stopCmd += "; if [ -n \"$TARGET_PID\" ] && kill -0 \"$TARGET_PID\" 2>/dev/null; then " +
-                   "kill -SIGINT \"$TARGET_PID\" 2>/dev/null; " +
-                   "for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 \"$TARGET_PID\" 2>/dev/null || break; sleep 0.2; done; " +
-                   "if kill -0 \"$TARGET_PID\" 2>/dev/null; then kill -SIGTERM \"$TARGET_PID\" 2>/dev/null; sleep 0.5; fi; " +
-                   "if kill -0 \"$TARGET_PID\" 2>/dev/null; then kill -SIGKILL \"$TARGET_PID\" 2>/dev/null; fi; " +
-                   (isAudio ? "elif [ -n " + root.shellQuote(savedPath) + " ]; then pkill -SIGINT -f " + root.shellQuote(savedPath) + " 2>/dev/null; " : "") +
-                   "fi";
+        root._recorderStopRequested = true;
+        root.resetRecorderState(false);
+
+        if (hadMic) {
+            Quickshell.execDetached(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "0"]);
+        }
+
+        let stopTitle = isAudio ? "Audio Recording Stopped" : "Recording Stopped";
+        let stopCmd =
+            root.recorderPidHelpersShell() +
+            "KIND=" + root.shellQuote(kind) + "; " +
+            "HINT_PID=" + root.shellQuote(pid > 0 ? String(pid) : "") + "; " +
+            "PID_FILE=" + root.shellQuote(pidFile) + "; " +
+            "STATE_FILE=" + root.shellQuote(stateFile) + "; " +
+            "CANCEL_FILE=" + root.shellQuote(cancelFile) + "; " +
+            "SAVED_PATH=" + root.shellPathExpr(savedPath) + "; " +
+            "TRACE_LOG='/tmp/screenCaptureToolbar_rec_trace.log'; " +
+            "[ -n \"$CANCEL_FILE\" ] && : > \"$CANCEL_FILE\"; " +
+            "echo \"[$(date '+%F %T')] stop requested kind=$KIND hint=$HINT_PID\" >> \"$TRACE_LOG\"; " +
+            // If slurp is still running for this interactive session, close it immediately
+            "if [ -n \"$STATE_FILE\" ] && [ -f \"$STATE_FILE\" ]; then " +
+            "SLURP_PID=$(awk -F: '/^SLURP_PID:/{p=$2} END{print p}' \"$STATE_FILE\" 2>/dev/null); " +
+            "if [ -n \"$SLURP_PID\" ] && kill -0 \"$SLURP_PID\" 2>/dev/null; then " +
+            "S_ARG0=\"\"; IFS= read -r -d '' S_ARG0 < \"/proc/$SLURP_PID/cmdline\" 2>/dev/null || true; " +
+            "if [ \"${S_ARG0##*/}\" = \"slurp\" ]; then kill -SIGTERM \"$SLURP_PID\" 2>/dev/null || true; fi; " +
+            "fi; fi; " +
+            "TARGET_PID=$(resolve_rec_pid \"$HINT_PID\" \"$PID_FILE\" \"$KIND\" \"$SAVED_PATH\" 2>/dev/null || true); " +
+            // Wait briefly if recording was stopped mid-startup before REC_PID was written
+            "if [ -z \"$TARGET_PID\" ]; then " +
+            "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do " +
+            "if [ -n \"$STATE_FILE\" ] && [ -f \"$STATE_FILE\" ] && grep -qE '^(CANCELLED|EXITED:)' \"$STATE_FILE\" 2>/dev/null; then break; fi; " +
+            "TARGET_PID=$(resolve_rec_pid \"$HINT_PID\" \"$PID_FILE\" \"$KIND\" \"$SAVED_PATH\" 2>/dev/null || true); " +
+            "[ -n \"$TARGET_PID\" ] && break; " +
+            "sleep 0.1; " +
+            "done; fi; " +
+            "if [ -n \"$TARGET_PID\" ] && is_pid_alive \"$TARGET_PID\"; then " +
+            "echo \"[$(date '+%F %T')] stopping TARGET_PID=$TARGET_PID kind=$KIND\" >> \"$TRACE_LOG\"; " +
+            // Wake SIGSTOPped audio recording before SIGINT so ffmpeg finalizes cleanly instead of getting SIGKILLed
+            "kill -SIGCONT \"$TARGET_PID\" 2>/dev/null || true; " +
+            "kill -SIGINT \"$TARGET_PID\" 2>/dev/null || true; " +
+            "for i in $(seq 1 50); do is_pid_alive \"$TARGET_PID\" || break; sleep 0.2; done; " +
+            "if is_pid_alive \"$TARGET_PID\"; then " +
+            "echo \"[$(date '+%F %T')] escalating to SIGTERM pid=$TARGET_PID\" >> \"$TRACE_LOG\"; " +
+            "kill -SIGTERM \"$TARGET_PID\" 2>/dev/null || true; " +
+            "for i in $(seq 1 15); do is_pid_alive \"$TARGET_PID\" || break; sleep 0.2; done; " +
+            "fi; " +
+            "if is_pid_alive \"$TARGET_PID\"; then " +
+            "echo \"[$(date '+%F %T')] escalating to SIGKILL pid=$TARGET_PID\" >> \"$TRACE_LOG\"; " +
+            "kill -SIGKILL \"$TARGET_PID\" 2>/dev/null || true; sleep 0.2; " +
+            "fi; " +
+            "if [ -f \"$PID_FILE\" ] && [ \"$(tr -d '[:space:]' < \"$PID_FILE\" 2>/dev/null)\" = \"$TARGET_PID\" ]; then rm -f \"$PID_FILE\"; fi; " +
+            "echo \"[$(date '+%F %T')] stopped TARGET_PID=$TARGET_PID\" >> \"$TRACE_LOG\"; " +
+            "else " +
+            "echo \"[$(date '+%F %T')] no active recorder pid found on stop\" >> \"$TRACE_LOG\"; " +
+            "fi; " +
+            "sleep 0.15; " +
+            "if [ -n \"$SAVED_PATH\" ] && [ -s \"$SAVED_PATH\" ]; then :; " +
+            (shouldCopyFile
+                ? "if command -v wl-copy >/dev/null 2>&1; then printf 'file://%s' \"$SAVED_PATH\" | wl-copy -t text/uri-list; fi; "
+                : (shouldCopyPath
+                    ? "if command -v wl-copy >/dev/null 2>&1; then printf '%s' \"$SAVED_PATH\" | wl-copy; fi; "
+                    : "")) +
+            (showNotify
+                ? "if command -v dms >/dev/null 2>&1; then dms ipc call toast infoWith " + root.shellQuote(stopTitle) + " \"Saved to $SAVED_PATH\" '' 'screencapture' 2>/dev/null; fi; "
+                : "") +
+            (wasRecording && showNotify
+                ? "else if command -v dms >/dev/null 2>&1; then dms ipc call toast warnWith " + root.shellQuote(stopTitle) + " 'No recording file was saved. Check debug log if unexpected.' '' 'screencapture' 2>/dev/null; fi; "
+                : "else :; ") +
+            "fi; " +
+            "sleep 0.3; " +
+            "[ -n \"$STATE_FILE\" ] && rm -f \"$STATE_FILE\"; " +
+            "[ -n \"$CANCEL_FILE\" ] && rm -f \"$CANCEL_FILE\"";
+
         Quickshell.execDetached(["bash", "-c", stopCmd]);
-
-        Quickshell.execDetached(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "0"]);
-
-        root._recorderPending = false;
-        root.isRecording = false;
-        root.isAudioRecording = false;
-        root.isPaused = false;
-        root.isMicCaptured = false;
-        root.isMicMuted = false;
-        root.recordingElapsed = 0;
-        root.recorderPid = 0;
-
-        let cmdStr = "TARGET_PID=" + (pid > 0 ? pid : "\"\"");
-        cmdStr += "; if [ -z \"$TARGET_PID\" ] && [ -f " + root.shellQuote(pidFile) + " ]; then TARGET_PID=$(cat " + root.shellQuote(pidFile) + " 2>/dev/null); fi; ";
-        cmdStr += "if [ -n \"$TARGET_PID\" ]; then while kill -0 \"$TARGET_PID\" 2>/dev/null; do sleep 0.2; done; else sleep 0.4; fi; sleep 0.2; ";
-        if (!isAudio && root.copyVideoFile) {
-            cmdStr += "FILE=" + root.shellQuote(savedPath) + "; FILE=\"${FILE/#\\$HOME/$HOME}\"; echo -n \"file://$FILE\" | wl-copy -t text/uri-list; ";
-        } else if (root.copyPathOnCapture) {
-            cmdStr += "FILE=" + root.shellQuote(savedPath) + "; FILE=\"${FILE/#\\$HOME/$HOME}\"; echo -n \"$FILE\" | wl-copy; ";
-        }
-        if (cmdStr.indexOf("wl-copy") !== -1) {
-            Quickshell.execDetached(["bash", "-c", cmdStr]);
-        }
-
-        if (root.showNotify) {
-            let title = isAudio ? "Audio Recording Stopped" : "Recording Stopped";
-            Quickshell.execDetached(["dms", "ipc", "call", "toast", "infoWith", title, "Saved to " + savedPath, "", "screencapture"]);
-        }
     }
 
     function pauseRecording() {
+        if (!root.isRecording || root.isPaused) return;
         let pid = root.recorderPid;
         let pidFile = root.recorderPidFile;
-        let isAudio = root.isAudioRecording;
+        let kind = root.activeRecorderKind || (root.isAudioRecording ? "audio" : "video");
+        let isAudio = (kind === "audio");
+        let savedPath = root.activeRecorderPath || (isAudio ? root.lastSavedAudioPath : root.lastSavedVideoPath);
         let sig = isAudio ? "-SIGSTOP" : "-SIGUSR2";
-        let cmd = "TARGET_PID=" + (pid > 0 ? pid : "\"\"");
-        cmd += "; if [ -z \"$TARGET_PID\" ] && [ -f " + root.shellQuote(pidFile) + " ]; then TARGET_PID=$(cat " + root.shellQuote(pidFile) + " 2>/dev/null); fi";
-        cmd += "; if [ -n \"$TARGET_PID\" ] && kill -0 \"$TARGET_PID\" 2>/dev/null; then kill " + sig + " \"$TARGET_PID\" 2>/dev/null; fi";
+        let cmd =
+            root.recorderPidHelpersShell() +
+            "TARGET_PID=$(resolve_rec_pid " + root.shellQuote(pid > 0 ? String(pid) : "") + " " + root.shellQuote(pidFile) + " " + root.shellQuote(kind) + " " + root.shellPathExpr(savedPath) + " 2>/dev/null || true); " +
+            "if [ -n \"$TARGET_PID\" ] && kill -0 \"$TARGET_PID\" 2>/dev/null; then kill " + sig + " \"$TARGET_PID\" 2>/dev/null; fi";
         Quickshell.execDetached(["bash", "-c", cmd]);
         root.isPaused = true;
     }
 
     function resumeRecording() {
+        if (!root.isRecording || !root.isPaused) return;
         let pid = root.recorderPid;
         let pidFile = root.recorderPidFile;
-        let isAudio = root.isAudioRecording;
+        let kind = root.activeRecorderKind || (root.isAudioRecording ? "audio" : "video");
+        let isAudio = (kind === "audio");
+        let savedPath = root.activeRecorderPath || (isAudio ? root.lastSavedAudioPath : root.lastSavedVideoPath);
         let sig = isAudio ? "-SIGCONT" : "-SIGUSR2";
-        let cmd = "TARGET_PID=" + (pid > 0 ? pid : "\"\"");
-        cmd += "; if [ -z \"$TARGET_PID\" ] && [ -f " + root.shellQuote(pidFile) + " ]; then TARGET_PID=$(cat " + root.shellQuote(pidFile) + " 2>/dev/null); fi";
-        cmd += "; if [ -n \"$TARGET_PID\" ] && kill -0 \"$TARGET_PID\" 2>/dev/null; then kill " + sig + " \"$TARGET_PID\" 2>/dev/null; fi";
+        let cmd =
+            root.recorderPidHelpersShell() +
+            "TARGET_PID=$(resolve_rec_pid " + root.shellQuote(pid > 0 ? String(pid) : "") + " " + root.shellQuote(pidFile) + " " + root.shellQuote(kind) + " " + root.shellPathExpr(savedPath) + " 2>/dev/null || true); " +
+            "if [ -n \"$TARGET_PID\" ] && kill -0 \"$TARGET_PID\" 2>/dev/null; then kill " + sig + " \"$TARGET_PID\" 2>/dev/null; fi";
         Quickshell.execDetached(["bash", "-c", cmd]);
         root.isPaused = false;
     }
